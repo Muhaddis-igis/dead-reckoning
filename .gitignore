@@ -1,0 +1,19 @@
+# Build output
+build/
+build-*/
+out/
+cmake-build-*/
+
+# Qt Creator / IDE files
+CMakeLists.txt.user*
+*.user
+.qtc_clangd/
+.vs/
+.vscode/
+.idea/
+
+# Python cache from the presentation script
+__pycache__/
+
+# Office lock files
+~$*
