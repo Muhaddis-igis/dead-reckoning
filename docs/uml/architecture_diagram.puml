@@ -1,0 +1,67 @@
+@startuml architecture_diagram
+!include style.iuml
+title <color:#E8EDF2><size:18><b>DEAD RECKONING - System Architecture</b></size></color>
+
+package "Presentation layer  (QML · Qt Quick · Qt Quick 3D · Qt Quick Controls)" as P {
+  component "Main.qml\n(window layout)" as Main
+  component "TopBar · IncidentPanel\nEntityPanel · HistoryPanel" as Panels
+  component "CityScene.qml\nView3D · OrbitRig · picking" as Scene
+  component "BuildingNode · RoadNode · VehicleNode\nFire / Accident / Failure effects\n(ParticleSystem3D)" as Nodes
+  component "Theme.qml (singleton)\nMapMarker · GlassPanel · Toast" as Theme
+}
+
+package "Bridge layer  (src/controllers, C++ exposed to QML)" as B {
+  component "SimulationController\nQ_PROPERTY · Q_INVOKABLE · signals" as Ctrl
+  component "MapListModel x5\n(QAbstractListModel)" as Models
+  component "EntityPresenter\n(domain -> QVariantMap)" as Pres
+  component "CityScenery\n(decorative props)" as Scen
+}
+
+package "Simulation core  (C++17, no Qt GUI dependency)" as C {
+  component "SimulationEngine\nclock · rules · record()" as Engine
+  component "EventLogger\nOrderedLog<LogEntry>" as Log
+  component "Investigation\nreplay-based reconstruction" as Inv
+}
+
+package "Domain model  (src/models, src/events)" as D {
+  component "City\nCityEntity hierarchy · Incident" as City
+  component "Event hierarchy\n(7 concrete events)" as Events
+  component "RoadNetwork\nDijkstra routing" as Net
+}
+
+package "Data layer  (src/persistence)" as Dl {
+  component "ScenarioRepository\nQJsonDocument · QtConcurrent" as Repo
+}
+
+database "scenario.json\n(initial city + events + clock)" as File
+folder "qrc resources\nassets/textures · assets/effects" as Assets
+
+Main --> Panels
+Main --> Scene
+Scene --> Nodes
+Panels ..> Theme
+Nodes ..> Assets : textures,\nsprites
+
+Panels --> Ctrl : user actions\n(Q_INVOKABLE)
+Scene --> Ctrl : select(id)
+Ctrl --> Models : setRows()
+Models --> Scene : roles, dataChanged
+Models --> Panels : roles
+Ctrl ..> Pres
+Ctrl ..> Scen
+Ctrl --> Engine : initiate / dispatch /\nresolve / reconstruct
+Engine --> Ctrl : Qt signals
+
+Engine --> Log : record()
+Engine --> Inv : reconstructAt()
+Inv --> Log : read events
+Inv --> City : copy initial,\napply events
+Engine --> Events : create & apply
+Events --> City : apply(City&)
+Events --> Net : route units
+
+Ctrl --> Repo : save / load
+Repo --> Engine : restore() (friend)
+Repo --> File : read / write
+
+@enduml

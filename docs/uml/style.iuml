@@ -1,0 +1,77 @@
+' Shared diagram style, modelled on the dark class-map reference
+' (Reference material/UML Diagram Inspiration.png) and the project palette:
+' midnight navy background, thin mist-white outlines, GIS-cyan accents.
+' Standard UML notation is unchanged (arrows, diamonds, multiplicities).
+' Layout uses Graphviz dot (see tools/render_uml.ps1).
+
+skinparam dpi 150
+skinparam backgroundColor #101B2B
+skinparam shadowing false
+skinparam roundCorner 4
+skinparam defaultFontName "Segoe UI"
+skinparam defaultFontSize 13
+skinparam defaultFontColor #E8EDF2
+skinparam ArrowColor #C9D3DE
+skinparam ArrowFontColor #9FB0C2
+skinparam ArrowFontSize 11
+skinparam ArrowThickness 1.1
+skinparam nodesep 40
+skinparam ranksep 55
+skinparam padding 2
+skinparam classAttributeIconSize 0
+hide circle
+
+skinparam class {
+  BackgroundColor #142235
+  HeaderBackgroundColor #1B2E44
+  BorderColor #C9D3DE
+  BorderThickness 1
+  FontStyle bold
+  FontColor #E8EDF2
+  AttributeFontColor #D5DEE7
+  AttributeFontSize 12
+  StereotypeFontColor #20B8D5
+}
+skinparam package {
+  BackgroundColor #101B2B
+  BorderColor #65758A
+  FontColor #20B8D5
+  FontStyle bold
+  FontSize 13
+  Style rectangle
+}
+skinparam note {
+  BackgroundColor #233C55
+  BorderColor #65758A
+  FontColor #E8EDF2
+}
+skinparam actor {
+  BorderColor #E8EDF2
+  BackgroundColor #142235
+  FontColor #E8EDF2
+}
+skinparam usecase {
+  BackgroundColor #142235
+  BorderColor #C9D3DE
+  FontColor #E8EDF2
+}
+skinparam rectangle {
+  BackgroundColor #142235
+  BorderColor #C9D3DE
+  FontColor #E8EDF2
+}
+skinparam database {
+  BackgroundColor #142235
+  BorderColor #C9D3DE
+  FontColor #E8EDF2
+}
+skinparam folder {
+  BackgroundColor #142235
+  BorderColor #C9D3DE
+  FontColor #E8EDF2
+}
+skinparam component {
+  BackgroundColor #142235
+  BorderColor #C9D3DE
+  FontColor #E8EDF2
+}

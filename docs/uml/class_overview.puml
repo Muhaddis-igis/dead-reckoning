@@ -1,0 +1,74 @@
+@startuml class_overview
+!include style.iuml
+' Compact view of class_diagram.puml for the presentation: same classes and
+' relationships, members hidden.
+hide members
+hide <<final>> stereotype
+left to right direction
+title <color:#E8EDF2><size:16><b>Class overview (members hidden - see class_diagram)</b></size></color>
+
+abstract class CityEntity
+class Building
+class UtilityFacility
+class Road
+abstract class Vehicle
+abstract class EmergencyVehicle
+class FireTruck <<final>>
+class Ambulance <<final>>
+class RepairCrew <<final>>
+class City
+class Incident
+abstract class Event
+abstract class IncidentEvent
+class FireEvent <<final>>
+class AccidentEvent <<final>>
+class InfrastructureFailureEvent <<final>>
+class DispatchEvent <<final>>
+class ArrivalEvent <<final>>
+class ResolutionEvent <<final>>
+class ReturnEvent <<final>>
+class SimulationEngine
+class EventLogger
+class "OrderedLog<LogEntry>" as OrderedLog
+class Investigation
+class ScenarioRepository
+class SimulationController
+class MapListModel
+class RoadNetwork
+
+SimulationController "1" *-- "1" SimulationEngine
+SimulationController "1" *-- "5" MapListModel
+SimulationController ..> ScenarioRepository
+ScenarioRepository ..> SimulationEngine : <<friend>>
+SimulationEngine "1" *-- "2..3" City : initial, current,\nhistorical
+SimulationEngine "1" *-- "1" EventLogger
+EventLogger "1" *-- "1" OrderedLog
+OrderedLog "1" o-- "0..*" Event : via LogEntry
+SimulationEngine ..> Investigation
+Investigation --> "1" EventLogger
+
+City "1" *-- "0..*" CityEntity
+City "1" *-- "0..*" Incident
+Incident "0..*" --> "1" CityEntity : target
+EmergencyVehicle "0..*" --> "0..1" Incident : assigned
+
+CityEntity <|-- Building
+Building <|-- UtilityFacility
+CityEntity <|-- Road
+CityEntity <|-- Vehicle
+Vehicle <|-- EmergencyVehicle
+EmergencyVehicle <|-- FireTruck
+EmergencyVehicle <|-- Ambulance
+EmergencyVehicle <|-- RepairCrew
+
+Event <|-- IncidentEvent
+IncidentEvent <|-- FireEvent
+IncidentEvent <|-- AccidentEvent
+IncidentEvent <|-- InfrastructureFailureEvent
+Event <|-- DispatchEvent
+Event <|-- ArrivalEvent
+Event <|-- ResolutionEvent
+Event <|-- ReturnEvent
+Event ..> City : apply()
+DispatchEvent ..> RoadNetwork
+@enduml

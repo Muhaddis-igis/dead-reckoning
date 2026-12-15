@@ -1,69 +1,52 @@
 cmake_minimum_required(VERSION 3.21)
 
 project(DeadReckoning
-    VERSION 1.0.0
-    DESCRIPTION "Object-oriented urban incident simulation and reconstruction"
+    VERSION 2.0.0
+    DESCRIPTION "Object-oriented urban incident simulation and reconstruction (Qt Quick 3D)"
     LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Concurrent Widgets)
-qt_standard_project_setup()
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Concurrent)
+qt_standard_project_setup(REQUIRES 6.5)
 
 # ---------------------------------------------------------------------------
-# Business logic + data layer. Depends on QtCore only (no widgets), so the
-# simulation can be compiled and tested without the GUI.
+# Business logic + data layer. Depends on QtCore only (no QML, no 3D), so the
+# simulation can be compiled and tested on its own.
 # ---------------------------------------------------------------------------
 add_library(dr_core STATIC
-    src/core/Types.h            src/core/Types.cpp
-    src/core/Geometry.h
-    src/core/SimTime.h          src/core/SimTime.cpp
-    src/core/Exceptions.h
-    src/core/OrderedLog.h
-    src/core/CityEntity.h       src/core/CityEntity.cpp
-    src/core/Building.h         src/core/Building.cpp
-    src/core/UtilityFacility.h  src/core/UtilityFacility.cpp
-    src/core/Road.h             src/core/Road.cpp
-    src/core/Vehicle.h          src/core/Vehicle.cpp
-    src/core/EmergencyVehicle.h src/core/EmergencyVehicle.cpp
-    src/core/Incident.h         src/core/Incident.cpp
-    src/core/City.h             src/core/City.cpp
-    src/core/DefaultCity.cpp
-    src/core/Event.h            src/core/Event.cpp
-    src/core/IncidentEvents.h   src/core/IncidentEvents.cpp
-    src/core/ResponseEvents.h   src/core/ResponseEvents.cpp
-    src/core/EventLogger.h      src/core/EventLogger.cpp
-    src/core/Investigation.h    src/core/Investigation.cpp
-    src/core/SimulationEngine.h src/core/SimulationEngine.cpp
-    src/data/ScenarioRepository.h src/data/ScenarioRepository.cpp
+    src/models/Types.h              src/models/Types.cpp
+    src/models/Geometry.h
+    src/models/SimTime.h            src/models/SimTime.cpp
+    src/models/Exceptions.h
+    src/models/CityEntity.h         src/models/CityEntity.cpp
+    src/models/Building.h           src/models/Building.cpp
+    src/models/UtilityFacility.h    src/models/UtilityFacility.cpp
+    src/models/Road.h               src/models/Road.cpp
+    src/models/Vehicle.h            src/models/Vehicle.cpp
+    src/models/EmergencyVehicle.h   src/models/EmergencyVehicle.cpp
+    src/models/Incident.h           src/models/Incident.cpp
+    src/models/City.h               src/models/City.cpp
+    src/models/DefaultCity.cpp
+    src/models/RoadNetwork.h        src/models/RoadNetwork.cpp
+    src/events/Event.h              src/events/Event.cpp
+    src/events/IncidentEvents.h     src/events/IncidentEvents.cpp
+    src/events/ResponseEvents.h     src/events/ResponseEvents.cpp
+    src/simulation/OrderedLog.h
+    src/simulation/EventLogger.h    src/simulation/EventLogger.cpp
+    src/simulation/SimulationEngine.h src/simulation/SimulationEngine.cpp
+    src/investigation/Investigation.h src/investigation/Investigation.cpp
+    src/persistence/ScenarioRepository.h src/persistence/ScenarioRepository.cpp
 )
+set_target_properties(dr_core PROPERTIES AUTOMOC ON)
 target_include_directories(dr_core PUBLIC src)
 target_link_libraries(dr_core PUBLIC Qt6::Core Qt6::Concurrent)
-
 if(MSVC)
     target_compile_options(dr_core PUBLIC /W4 /permissive-)
 else()
     target_compile_options(dr_core PUBLIC -Wall -Wextra -Wpedantic)
-endif()
-
-# ---------------------------------------------------------------------------
-# Presentation layer: the Qt Widgets desktop application.
-# ---------------------------------------------------------------------------
-option(DR_BUILD_GUI "Build the Qt Widgets desktop application" ON)
-if(DR_BUILD_GUI)
-qt_add_executable(DeadReckoning WIN32
-    src/main.cpp
-    src/ui/Theme.h              src/ui/Theme.cpp
-    src/ui/CityView.h           src/ui/CityView.cpp
-    src/ui/IncidentPanel.h      src/ui/IncidentPanel.cpp
-    src/ui/EntityInfoPanel.h    src/ui/EntityInfoPanel.cpp
-    src/ui/EventHistoryPanel.h  src/ui/EventHistoryPanel.cpp
-    src/ui/MainWindow.h         src/ui/MainWindow.cpp
-)
-target_link_libraries(DeadReckoning PRIVATE dr_core Qt6::Widgets)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -74,3 +57,74 @@ qt_add_executable(dr_core_tests tests/core_tests.cpp)
 set_target_properties(dr_core_tests PROPERTIES WIN32_EXECUTABLE OFF)
 target_link_libraries(dr_core_tests PRIVATE dr_core)
 add_test(NAME core_tests COMMAND dr_core_tests)
+
+# ---------------------------------------------------------------------------
+# Presentation layer: QML + Qt Quick 3D application.
+# ---------------------------------------------------------------------------
+option(DR_BUILD_APP "Build the Qt Quick 3D application" ON)
+if(DR_BUILD_APP)
+    find_package(Qt6 6.5 REQUIRED COMPONENTS Gui Qml Quick QuickControls2 Quick3D)
+
+    qt_add_executable(DeadReckoning WIN32 src/main.cpp)
+    set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
+    qt_add_qml_module(DeadReckoning
+        URI DeadReckoning
+        VERSION 1.0
+        SOURCES
+            src/controllers/MapListModel.h        src/controllers/MapListModel.cpp
+            src/controllers/CityScenery.h         src/controllers/CityScenery.cpp
+            src/controllers/EntityPresenter.h     src/controllers/EntityPresenter.cpp
+            src/controllers/SimulationController.h src/controllers/SimulationController.cpp
+        QML_FILES
+            qml/Main.qml
+            qml/Theme.qml
+            qml/city/CityScene.qml
+            qml/city/OrbitRig.qml
+            qml/city/BuildingNode.qml
+            qml/city/RoadNode.qml
+            qml/city/VehicleNode.qml
+            qml/city/FireEngineModel.qml
+            qml/city/AmbulanceModel.qml
+            qml/city/RepairTruckModel.qml
+            qml/city/RouteLine.qml
+            qml/city/FireEffect.qml
+            qml/city/AccidentEffect.qml
+            qml/city/FailureEffect.qml
+            qml/city/Scenery.qml
+            qml/city/SelectionMarker.qml
+            qml/components/GlassPanel.qml
+            qml/components/PanelTitle.qml
+            qml/components/DrButton.qml
+            qml/components/MapMarker.qml
+            qml/components/Toast.qml
+            qml/panels/TopBar.qml
+            qml/panels/IncidentPanel.qml
+            qml/panels/EntityPanel.qml
+            qml/panels/HistoryPanel.qml
+        RESOURCES
+            assets/textures/facade_residential.png
+            assets/textures/facade_residential_glow.png
+            assets/textures/facade_office.png
+            assets/textures/facade_office_glow.png
+            assets/textures/facade_commercial.png
+            assets/textures/facade_commercial_glow.png
+            assets/textures/facade_civic.png
+            assets/textures/facade_civic_glow.png
+            assets/textures/roof.png
+            assets/textures/road.png
+            assets/textures/crosswalk.png
+            assets/textures/sidewalk.png
+            assets/textures/grass.png
+            assets/textures/water.png
+            assets/effects/flame.png
+            assets/effects/flame_ramp.png
+            assets/effects/smoke.png
+            assets/effects/spark.png
+    )
+
+    # The generated QML type registration includes the controller headers by file name.
+    target_include_directories(DeadReckoning PRIVATE src/controllers)
+    target_link_libraries(DeadReckoning PRIVATE
+        dr_core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Quick3D)
+endif()

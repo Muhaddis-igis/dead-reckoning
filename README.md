@@ -4,105 +4,146 @@
 
 CS-212 Object-Oriented Programming, Complex Engineering Problem (BE-2025, 3rd semester), NUST IGIS.
 
-DEAD RECKONING is a Qt 6 desktop application that simulates a small top-down city. You can start fires, road accidents and utility failures, dispatch emergency units, resolve incidents, and then go back to any point in the event history to see the city exactly as it was at that moment.
+> Every emergency happens somewhere. Understanding that place can change how we respond.
 
-![Application screenshot](docs/screenshots/04_multiple_incidents.png)
+DEAD RECKONING is a Qt 6 desktop application with a 3D city built in Qt Quick 3D. You can start fires, road accidents and infrastructure failures, send emergency units along the street network, resolve incidents, and then go back to any point in the event history to see the city exactly as it was at that moment.
+
+![City with open incidents and units on the move](docs/screenshots/04_multiple_incidents.jpg)
+
+## Purpose
+
+Emergency response depends on place: which building is burning, which road is blocked, which station is closest. The project models a small city as C++ objects and records every change as an event. The live state is the result of those events, so any earlier state can be rebuilt by replaying them. This makes the history useful for reviewing a response afterwards, not just for reading it.
 
 ## Features
 
-- Predefined 2D city: 17 road segments, 20 buildings (3 of them utilities) and 6 emergency units at fixed coordinates.
-- Click to select buildings, roads and vehicles. Hover tooltips and a details panel show their state.
-- Three incident types, each with its own valid targets:
-  - **Fire** on any building (on fire → fire damaged, integrity drops by severity).
-  - **Road accident** on a road (road blocked).
-  - **Infrastructure failure** on a power, water or telecom utility (service offline in its radius).
-- Dispatch of fire trucks, ambulances and repair crews. Each unit has a primary or support role per incident type. Travel time comes from straight-line distance and unit speed. Arrival is recorded automatically.
-- Resolution once a primary unit is on scene. Units return to base.
-- Chronological event history with time, event type, affected entity and description.
-- Historical reconstruction: pick an event (slider, table row or double-click) and the city is rebuilt by replaying the history up to that point. The view is clearly marked as historical. Press **Esc** or *Return to latest* to go back.
-- JSON save and load. Saving runs on a worker thread.
+- **3D city.** A 1400 × 860 m district with 17 road segments, 20 buildings (3 of them utilities) and 6 emergency units, plus decorative trees, street lights, parks and parked cars. Buildings have textured facades, lit windows and roof details.
+- **Camera.** Rotate, pan and zoom with the mouse or keyboard. *Overview* resets the view and *Focus camera* flies to the selected entity.
+- **Selection.** Click a building, road or vehicle in 3D. The right panel shows its type, condition, integrity, status, route and incident.
+- **Incidents** (left panel), each with its own valid targets:
+  - **Fire** on a building. Flames and smoke are drawn with Qt Quick 3D particles. The building loses integrity by severity and becomes fire damaged once the fire is out.
+  - **Road accident** on a road. The road is blocked and shows two crashed cars, debris and a flashing hazard light.
+  - **Infrastructure failure** on a power, water or telecom facility (service goes offline in its radius) or on a road (the section is marked damaged and closed).
+- **Dispatch.** Fire trucks, ambulances and repair crews each have a primary or support role per incident type. Units drive along the roads on a shortest-path route (Dijkstra over the road graph; blocked roads cost more). Status changes go Available → Responding → At Scene → Returning → Available. Arrivals and returns are recorded automatically.
+- **Resolution** once a primary unit is on scene. All responders then drive back to base.
+- **Event history** (bottom panel) with sequence number, time, event type, affected entity and description, plus a timeline of coloured event markers.
+- **Historical reconstruction.** Click an event or drag along the timeline. The city is rebuilt by replaying the history up to that event and the view turns desaturated with an orange tint, so it is clearly marked as historical. The live simulation keeps running. *Return to latest* brings back the live state.
+- **Simulation controls** (top bar): run/pause, 1×/2×/4× speed (1× is one simulated minute per second), new, load and save.
+- **JSON save and load.** A file holds the initial city, the full event history and the clock. Loading replays the events, so the saved history and the restored city cannot disagree. Saving runs on a worker thread.
+
+## Technology stack
+
+| Part | Used |
+|---|---|
+| Language | C++17 |
+| Framework | Qt 6 (tested with 6.8.3) |
+| Simulation core | Qt Core, Qt Concurrent |
+| Interface | QML, Qt Quick, Qt Quick Controls, Qt Quick Dialogs, Qt Quick Effects |
+| 3D | Qt Quick 3D, Qt Quick 3D Particles |
+| Persistence | Qt JSON (`QJsonDocument`), `QSaveFile` |
+| Build | CMake 3.21+ (`qt_add_qml_module`) |
+| Diagrams | PlantUML with Graphviz |
+| Presentation | python-pptx |
+
+There is no database, web service, networking or external asset. Textures and particle sprites are generated by `tools/make_textures.py`.
+
+## Prerequisites
+
+- Qt 6.5 or newer with the **Qt Quick 3D** module. In the Qt online installer (or `aqtinstall`) also select `qtquick3d` and `qtshadertools`.
+- A C++17 compiler that matches the Qt kit (MinGW 13.1 for `mingw_64`, or MSVC 2022 for `msvc2022_64`).
+- CMake 3.21+ and Ninja (or use Qt Creator).
+- A GPU with OpenGL 3.3, Direct3D 11 or Vulkan support.
 
 ## Build and run
 
-Requirements: CMake 3.21+, a C++17 compiler and Qt 6 (Core, Concurrent, Widgets). Tested with Qt 6.8.3 and MinGW 13.1 on Windows.
-
 ```bash
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=<path-to-Qt>/6.8.3/mingw_64
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=<Qt>/6.8.3/mingw_64
 cmake --build build
 ./build/DeadReckoning          # the application
-./build/dr_core_tests          # functional checks of the simulation core
+./build/dr_core_tests          # functional checks of the simulation core (61 checks)
 ```
 
-In Qt Creator, open `CMakeLists.txt` and select a Qt 6 kit.
+In Qt Creator, open `CMakeLists.txt` and select a Qt 6 kit that includes Qt Quick 3D.
 
-On Windows, either run from Qt Creator or put the Qt `bin` folder on `PATH` (or run `windeployqt build/DeadReckoning.exe`) so the Qt DLLs are found.
+On Windows, run from Qt Creator, put the Qt `bin` folder on `PATH`, or run `windeployqt --qmldir qml build/DeadReckoning.exe` so the Qt DLLs and QML modules are found.
 
-`DeadReckoning --capture <folder>` runs a short scripted session and writes screenshots plus a scenario file to the folder. The images in `docs/screenshots` were made this way.
+`-DDR_BUILD_APP=OFF` builds only the core library and the tests, which needs Qt Core and Concurrent only.
+
+`DeadReckoning --capture <folder>` runs a scripted session and writes screenshots and a scenario file to the folder. Every image in `docs/screenshots` was made this way from the real application.
 
 ## How to use
 
-1. Click a building or road. The left panel says whether it is a valid target for the chosen incident type.
-2. Choose type and severity, then press **Initiate incident**.
-3. Select the incident under *Open incidents*, select a unit (suitable units are tagged *primary* or *support*) and press **Dispatch**.
-4. When a primary unit has arrived (the clock runs at 1 simulated minute per second; Space pauses it), press **Resolve**.
-5. In the bottom panel, move the slider or double-click an event and press **Reconstruct state**.
-6. *File → Save / Open* stores or restores the whole scenario. `scenarios/demo_scenario.json` is a ready example.
+| Input | Action |
+|---|---|
+| Left drag | Rotate the camera |
+| Right or middle drag, Shift + left drag | Pan |
+| Mouse wheel | Zoom |
+| Left click | Select the building, road or vehicle under the cursor |
+| W A S D / arrow keys | Pan |
+| Q / E | Rotate |
+| + / − | Zoom |
+| Home | Overview |
+
+1. Choose an incident type and severity in the left panel.
+2. Click a target in the city. The panel says whether it is valid ("City General Hospital is a valid fire target").
+3. Press **Initiate**. The incident appears under *Open incidents* and on the map.
+4. Click the incident. Available suitable units are listed with their role (primary or support). Press **Dispatch** and watch the unit drive along its route.
+5. When a primary unit is at the scene, press **Resolve**. The units return to base.
+6. In the bottom panel, click an event or drag along the timeline to see the city at that moment. Press **Return to latest** to go back.
+7. **Save** or **Load** in the top bar. `scenarios/demo_scenario.json` is a ready example.
 
 ## Architecture
 
-| Layer | Folder | Main classes |
+![System architecture](docs/uml/architecture_diagram.png)
+
+| Layer | Folder | Main classes / files |
 |---|---|---|
-| Presentation | `src/ui` | `MainWindow`, `CityView`, `IncidentPanel`, `EntityInfoPanel`, `EventHistoryPanel` |
-| Business logic | `src/core` | `SimulationEngine`, `City`, `CityEntity` hierarchy, `Event` hierarchy, `EventLogger`, `Investigation` |
-| Data | `src/data` | `ScenarioRepository` (JSON with `QJsonDocument`, `QSaveFile`, `QtConcurrent`) |
+| Presentation (QML) | `qml/`, `qml/panels`, `qml/city`, `qml/components` | `Main.qml`, `CityScene.qml`, `TopBar`, `IncidentPanel`, `EntityPanel`, `HistoryPanel`, `FireEffect`, `VehicleNode` |
+| Bridge | `src/controllers` | `SimulationController`, `MapListModel`, `EntityPresenter`, `CityScenery` |
+| Simulation | `src/simulation`, `src/investigation` | `SimulationEngine`, `EventLogger`, `OrderedLog<T>`, `Investigation` |
+| Domain model | `src/models`, `src/events` | `City`, `CityEntity` hierarchy, `Incident`, `RoadNetwork`, `SimTime`, `Event` hierarchy |
+| Data | `src/persistence` | `ScenarioRepository` |
 
-The core library (`dr_core`) depends only on QtCore, so it builds and runs without widgets. The GUI asks the engine for actions through signals and slots. The engine reports changes with the `cityChanged`, `eventRecorded`, `viewModeChanged` and `clockChanged` signals. Views only get a `const` reference to the engine.
+The core library `dr_core` depends only on Qt Core and Concurrent, so it builds and is tested without any GUI. QML never touches domain classes. `SimulationController` exposes list models, properties and `Q_INVOKABLE` methods, and `EntityPresenter` turns entities into plain rows. `MapListModel` emits `dataChanged` for updated rows instead of resetting, so the 3D nodes are kept while vehicles move. Vehicle positions are computed from route, departure time and speed, so a replayed state always has the same positions.
 
-### Class hierarchies
+### UML
 
-```
-CityEntity (abstract)                Event (abstract)
-├── Building                         ├── IncidentEvent (abstract)
-│   └── UtilityFacility              │   ├── FireEvent
-├── Road                             │   ├── AccidentEvent
-└── Vehicle (abstract)               │   └── InfrastructureFailureEvent
-    └── EmergencyVehicle (abstract)  ├── DispatchEvent
-        ├── FireTruck                ├── ArrivalEvent
-        ├── Ambulance                └── ResolutionEvent
-        └── RepairCrew
-```
+- [Class diagram](docs/uml/class_diagram.png) with attributes, operations and multiplicities ([overview](docs/uml/class_overview.png))
+- [Use case diagram](docs/uml/use_case_diagram.png)
+- [System architecture diagram](docs/uml/architecture_diagram.png)
+
+The `.puml` sources are next to the images. `tools/render_uml.ps1` renders them to PNG and SVG (needs Java, `plantuml.jar` and Graphviz).
 
 ### How reconstruction works
 
 1. The initial city is stored when a scenario starts.
 2. Every state change is an `Event` that is applied to the city and appended to an `OrderedLog`.
 3. To view event *k*, `Investigation` deep-copies the initial city (using virtual `clone()`) and replays events 0..k.
-4. The history itself is only read during replay, so it cannot be corrupted. Returning to the latest state shows the live city again.
+4. The history is only read during replay, so it cannot be corrupted. Returning to the latest state shows the live city again.
 
-Every action is applied to a copy of the city first. If a rule rejects it, the live state and the history stay unchanged.
+Every action is applied to a copy of the city first. If a rule rejects it, the live state and the history stay unchanged and the interface shows the reason.
 
 ## OOP and course outline coverage
 
 | Topic | Where |
 |---|---|
 | Abstraction | Pure virtual interfaces in `CityEntity`, `Vehicle`, `EmergencyVehicle`, `Event`, `IncidentEvent` |
-| Encapsulation | Private state with controlled operations (`Building::ignite()`, `Road::recordAccident()`), const access for views |
-| Inheritance | `CityEntity → Building → UtilityFacility`, `Vehicle → EmergencyVehicle → FireTruck`, `Event → IncidentEvent → FireEvent` |
-| Polymorphism | `acceptsIncident()`, `roleFor()`, `apply()`, `resolveIncident()`, `clone()`, `toJson()` called through base pointers |
-| Pointers | `std::unique_ptr` ownership, observer pointers from `City::find()`, `dynamic_cast` |
-| Constructors / destructors | Protected base constructors, copy constructors, virtual destructor with a live-object counter |
-| Composition | `City` owns entities and incidents; `SimulationEngine` owns cities, log and clock |
-| Objects as arguments / return values | `newScenario(City)`, `Investigation::reconstructAt()` returns a `City` |
+| Encapsulation | Private state changed only through operations (`Building::ignite()`, `Road::recordDamage()`, `Vehicle::dispatch()`); QML sees only presenter rows |
+| Inheritance (multilevel) | `CityEntity → Building → UtilityFacility`, `CityEntity → Vehicle → EmergencyVehicle → FireTruck`, `Event → IncidentEvent → FireEvent` |
+| Polymorphism | `acceptsIncident()`, `roleFor()`, `apply()`, `resolveIncident()`, `clone()`, `toJson()`, `speed()` called through base pointers |
+| Pointers | `std::unique_ptr` ownership, `std::shared_ptr` log entries, observer pointers from `City::find()`, `dynamic_cast` |
+| Constructors / destructors | Protected base constructors, copy constructors, copy-and-swap assignment, virtual destructor with a live-object counter |
+| Composition / aggregation / association | `City` owns entities and incidents; `SimulationEngine` owns cities and log; `Investigation` refers to them without owning |
+| Objects as arguments / return values | `newScenario(City)`, `Investigation::reconstructAt()` returns a `City`, `RoadNetwork::route()` returns a `Route` |
 | const, this, static | Const member functions, self-assignment checks, `CityEntity::liveCount()`, `SimTime::ScenarioStart` |
-| Operator overloading | `SimTime` (`++`, `+`, `+=`, `-`, `<`, `==`), `Point2D` (`+`, `-`, `*`, `==`), `City::operator[]` |
+| Operator overloading | `SimTime` (`++`, `+`, `+=`, `-`, `<`, `==`), `Point2D` (`+`, `-`, `*`, `==`), `City::operator[]`, `OrderedLog::operator[]` |
 | Friend functions / classes | `distance()`, `operator<<`, `swap()`, `friend class ScenarioRepository` |
 | Function overloading | `toString()` for every enum, `City::find(id)` / `find(point)`, `reconstructAt(index)` / `reconstructAt(time)` |
 | Templates | `OrderedLog<T>`, `City::findAs<T>()`, `City::all<T>()`, `parseEnum<>()` |
-| Exception handling | `SimulationError` → `InvalidTargetError`, `InvalidOperationError`, `PersistenceError` |
-| Event-driven programming | Qt signals/slots, mouse events, `QTimer` clock |
-| File handling | JSON scenarios |
-| Multithreading | `ScenarioRepository::saveAsync()` via `QtConcurrent::run` |
-| Namespaces | `dr`, `dr::ui`, `dr::ui::theme` |
+| Exception handling | `SimulationError` → `InvalidTargetError`, `InvalidOperationError`, `PersistenceError`; caught in `SimulationController` and shown in the UI |
+| Event-driven programming | Qt signals and slots, `Q_PROPERTY` notifications, QML mouse and key handlers, `QTimer` clock |
+| File handling | JSON scenarios through `QSaveFile` and `QFile` |
+| Multithreading | `ScenarioRepository::saveAsync()` with `QtConcurrent::run` and `QFutureWatcher` |
+| Namespaces | `dr`, `dr::ui` |
 
 There is no database. As agreed in the project scope, the JSON data layer stores scenarios instead.
 
@@ -110,19 +151,25 @@ There is no database. As agreed in the project scope, the JSON data layer stores
 
 ```
 CMakeLists.txt
-src/core/        simulation model and rules (no GUI)
-src/data/        JSON persistence
-src/ui/          Qt Widgets interface
-src/main.cpp
-tests/           dr_core_tests functional checks
-scenarios/       example scenario file
-docs/            presentation (.pptx), its generator script, screenshots
+src/models/          city entities, incidents, road network, time, exceptions
+src/events/          event hierarchy (incidents, dispatch, arrival, return, resolution)
+src/simulation/      SimulationEngine, EventLogger, OrderedLog<T>
+src/investigation/   replay-based reconstruction
+src/persistence/     JSON save and load
+src/controllers/     C++ to QML bridge (controller, list model, presenter, scenery)
+src/main.cpp         QML engine start-up and --capture mode
+qml/                 Main.qml, Theme.qml, panels/, city/ (3D scene), components/
+assets/              generated textures and particle sprites (compiled into the binary)
+tools/               make_textures.py, render_uml.ps1
+tests/               dr_core_tests functional checks
+scenarios/           example scenario file
+docs/                presentation, UML diagrams, screenshots
 ```
 
 ## Presentation
 
-`docs/DeadReckoning_Presentation.pptx` is the viva deck. It is generated by `docs/presentation/build_presentation.py` (needs `python-pptx`) from the screenshots in `docs/screenshots`.
+`docs/DeadReckoning_Presentation.pptx` is the viva deck. It is generated by `docs/presentation/build_presentation.py` (needs `python-pptx` and Pillow) from the screenshots in `docs/screenshots` and the diagrams in `docs/uml`.
 
 ## Scope
 
-This is an educational simulation. It has no real GIS data, routing, disaster physics, networking or links to real emergency services. Visual direction is inspired by top-down incident-management games such as *112 Operator*; no assets or branding are copied.
+This is an educational simulation. It has no real GIS data, disaster physics, networking or link to real emergency services. Routing is a shortest path over a 12-node street graph. All textures, models and effects are made in this project; no third-party assets or branding are used.

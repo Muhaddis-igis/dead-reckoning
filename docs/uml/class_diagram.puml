@@ -1,0 +1,312 @@
+@startuml class_diagram
+!include style.iuml
+title <color:#E8EDF2><size:18><b>DEAD RECKONING - Class Diagram</b></size></color>
+
+' ======================================================================
+' Domain model (src/models)
+' ======================================================================
+package "models" {
+  abstract class CityEntity {
+    - id : QString
+    - name : QString
+    - position : Point2D
+    - {static} s_liveCount : int
+    + {abstract} kind() : EntityKind
+    + {abstract} typeLabel() : QString
+    + {abstract} condition() : Condition
+    + {abstract} contains(p : Point2D) : bool
+    + {abstract} clone() : unique_ptr<CityEntity>
+    + acceptsIncident(t : EventType) : bool
+    + resolveIncident(t : EventType)
+    + toJson() : QJsonObject
+    + {static} fromJson(o) : unique_ptr<CityEntity>
+    # setPosition(p : Point2D)
+  }
+
+  class Building {
+    - type : BuildingType
+    - footprint : Rect2D
+    - floors : int
+    - condition : Condition
+    - integrity : int
+    + ignite(severity : int)
+    + extinguish()
+    + applyDamage(percent : int)
+  }
+
+  class UtilityFacility {
+    - service : ServiceType
+    - serviceRadius : int
+    + isOnline() : bool
+    + fail()
+    + restore()
+  }
+
+  class Road {
+    - start : Point2D
+    - end : Point2D
+    - lanes : int
+    - condition : Condition
+    - blocked : bool
+    + recordAccident()
+    + recordDamage()
+    + clear()
+    + isBlocked() : bool
+  }
+
+  abstract class Vehicle {
+    - home : Point2D
+    - route : Route
+    - status : VehicleStatus
+    - incidentId : QString
+    - departedAt : SimTime
+    - eta : SimTime
+    + speed() : double
+    + positionAt(minutes : double) : Point2D
+    + dispatch(incidentId, route, now)
+    + arrive()
+    + returnToBase(route, now)
+    + finishReturn()
+  }
+
+  abstract class EmergencyVehicle {
+    - baseId : QString
+    + {abstract} roleFor(t : EventType) : ResponseRole
+    + {abstract} className() : QString
+    + canRespondTo(t : EventType) : bool
+  }
+
+  class FireTruck <<final>>
+  class Ambulance <<final>>
+  class RepairCrew <<final>>
+
+  class City {
+    - name : QString
+    + addEntity(e : unique_ptr<CityEntity>) : CityEntity&
+    + find(id : QString) : CityEntity*
+    + find(p : Point2D) : const CityEntity*
+    + operator[](id : QString) : CityEntity&
+    + findAs<T>(id : QString) : T*
+    + all<T>() : vector<const T*>
+    + addIncident(i : Incident)
+    + openIncidentOn(id : QString) : const Incident*
+    + {static} createDefault() : City
+  }
+
+  class Incident {
+    - id : QString
+    - type : EventType
+    - targetId : QString
+    - severity : int
+    - status : IncidentStatus
+    - responders : QStringList
+    + addResponder(vehicleId : QString)
+    + resolve(when : SimTime)
+    + isOpen() : bool
+  }
+
+  class RoadNetwork {
+    - nodes : vector<Point2D>
+    - edges : vector<Edge>
+    + route(from, to : Point2D) : Route
+    + snap(p : Point2D) : Point2D
+    + connectedRoads(id : QString) : QStringList
+    - shortestPath(start, goal) : vector<int>
+  }
+
+  class SimTime {
+    - minutes : int
+    + {static} ScenarioStart : const SimTime
+    + toString() : QString
+    + operator+(m : int) : SimTime
+    + operator++() : SimTime&
+    + operator<(a, b) : bool
+  }
+}
+
+' ======================================================================
+' Events (src/events)
+' ======================================================================
+package "events" {
+  abstract class Event {
+    - sequence : int
+    - time : SimTime
+    + {abstract} type() : EventType
+    + {abstract} targetId() : QString
+    + {abstract} apply(city : City&)
+    + {abstract} describe(city : const City&) : QString
+    + {static} fromJson(o) : unique_ptr<Event>
+  }
+
+  abstract class IncidentEvent {
+    - targetId : QString
+    - incidentId : QString
+    - severity : int
+    + apply(city : City&) {final}
+    # {abstract} applyEffect(target : CityEntity&)
+  }
+
+  class FireEvent <<final>>
+  class AccidentEvent <<final>>
+  class InfrastructureFailureEvent <<final>>
+  class DispatchEvent <<final>> {
+    - vehicleId : QString
+    - incidentId : QString
+  }
+  class ArrivalEvent <<final>> {
+    - vehicleId : QString
+    - incidentId : QString
+  }
+  class ResolutionEvent <<final>> {
+    - incidentId : QString
+    - targetId : QString
+  }
+  class ReturnEvent <<final>> {
+    - vehicleId : QString
+  }
+}
+
+' ======================================================================
+' Simulation, investigation, persistence
+' ======================================================================
+package "simulation" {
+  class SimulationEngine <<QObject>> {
+    - clock : SimTime
+    - historicalIndex : int
+    + initiateIncident(type, targetId, severity) : QString
+    + dispatch(vehicleId, incidentId)
+    + resolve(incidentId)
+    + advanceClock(minutes : int)
+    + candidatesFor(incidentId) : vector<const EmergencyVehicle*>
+    + reconstructAt(eventIndex : int)
+    + returnToLatest()
+    - record(e : unique_ptr<Event>)
+    - restore(initial, events, clock)
+  }
+
+  class EventLogger {
+    + record(e : unique_ptr<Event>, text : QString)
+    + entry(i : size_t) : const LogEntry&
+    + countOf(t : EventType) : int
+  }
+
+  class "OrderedLog<T>" as OrderedLog <<template>> {
+    - items : vector<T>
+    + append(item : T)
+    + at(i : size_t) : const T&
+    + forEachUpTo(count, fn)
+  }
+
+  class LogEntry <<struct>> {
+    + event : shared_ptr<const Event>
+    + description : QString
+  }
+}
+
+package "investigation" {
+  class Investigation {
+    + reconstructAt(index : int) : City
+    + reconstructAt(t : SimTime) : City
+    + lastIndexAt(t : SimTime) : int
+    + replayAll() : City
+  }
+}
+
+package "persistence" {
+  class ScenarioRepository {
+    + {static} toDocument(engine) : QJsonDocument
+    + {static} save(path, doc) : SaveResult
+    + {static} saveAsync(path, engine) : QFuture<SaveResult>
+    + {static} load(path, engine&)
+  }
+}
+
+' ======================================================================
+' Presentation bridge (src/controllers) - used by the QML layer
+' ======================================================================
+package "controllers" {
+  class SimulationController <<QObject, QML_ELEMENT>> {
+    - running : bool
+    - speed : int
+    - selectedId : QString
+    + select(id : QString)
+    + initiateIncident(type, id, severity) : bool
+    + dispatch(vehicleId, incidentId) : bool
+    + resolve(incidentId) : bool
+    + reconstruct(index : int) : bool
+    + saveScenario(file : QUrl)
+    + loadScenario(file : QUrl) : bool
+    <<signal>> errorOccurred(message)
+  }
+
+  class MapListModel <<QAbstractListModel>> {
+    - roles : QStringList
+    - rows : QList<QVariantMap>
+    + setRows(rows : QList<QVariantMap>)
+    + get(row : int) : QVariantMap
+  }
+
+  class EntityPresenter {
+    + {static} buildingRow(b, city) : QVariantMap
+    + {static} vehicleRow(v, minutes) : QVariantMap
+    + {static} details(id, city, minutes) : QVariantMap
+  }
+
+  class CityScenery {
+    + trees : QVariantList
+    + lamps : QVariantList
+    + {static} build(city : const City&) : CityScenery
+  }
+}
+
+' ---------------- inheritance ----------------
+CityEntity <|-- Building
+Building <|-- UtilityFacility
+CityEntity <|-- Road
+CityEntity <|-- Vehicle
+Vehicle <|-- EmergencyVehicle
+EmergencyVehicle <|-- FireTruck
+EmergencyVehicle <|-- Ambulance
+EmergencyVehicle <|-- RepairCrew
+
+Event <|-- IncidentEvent
+IncidentEvent <|-- FireEvent
+IncidentEvent <|-- AccidentEvent
+IncidentEvent <|-- InfrastructureFailureEvent
+Event <|-- DispatchEvent
+Event <|-- ArrivalEvent
+Event <|-- ResolutionEvent
+Event <|-- ReturnEvent
+
+' ---------------- composition / aggregation / association ----------------
+City "1" *-- "0..*" CityEntity : owns >
+City "1" *-- "0..*" Incident : records >
+Incident "0..*" --> "1" CityEntity : target >
+Incident "0..*" --> "0..*" EmergencyVehicle : responders >
+EmergencyVehicle "0..*" --> "0..1" Incident : assigned to >
+EmergencyVehicle "0..*" --> "1" Building : stationed at >
+
+SimulationEngine "1" *-- "2" City : initial,\ncurrent >
+SimulationEngine "1" *-- "0..1" City : historical >
+SimulationEngine "1" *-- "1" EventLogger
+EventLogger "1" *-- "1" OrderedLog : <<bind>> T = LogEntry
+OrderedLog "1" o-- "0..*" LogEntry
+LogEntry "0..*" o-- "1" Event : shared >
+
+Investigation "0..*" --> "1" City : initial
+Investigation "0..*" --> "1" EventLogger : reads >
+SimulationEngine ..> Investigation : creates >
+ScenarioRepository ..> SimulationEngine : <<friend>> restores >
+Event ..> City : apply()
+DispatchEvent ..> RoadNetwork : route
+ResolutionEvent ..> RoadNetwork : route home
+RoadNetwork ..> City : built from roads
+Vehicle ..> SimTime
+
+SimulationController "1" *-- "1" SimulationEngine
+SimulationController "1" *-- "5" MapListModel : buildings, roads,\nvehicles, incidents, history
+SimulationController ..> EntityPresenter
+SimulationController ..> CityScenery
+SimulationController ..> ScenarioRepository : save / load
+
+@enduml

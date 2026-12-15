@@ -1,0 +1,88 @@
+@startuml use_case_diagram
+!include style.iuml
+left to right direction
+title <color:#E8EDF2><size:18><b>DEAD RECKONING - Use Case Diagram</b></size></color>
+
+actor "Emergency\nCoordinator" as User
+actor "Simulation Clock\n<<system timer>>" as Clock
+actor "File System" as FS
+
+rectangle "DEAD RECKONING" {
+  package "City exploration" {
+    usecase "Navigate 3D city\n(rotate, pan, zoom)" as UC_Nav
+    usecase "Select entity" as UC_Select
+    usecase "View entity details" as UC_Details
+    usecase "Focus camera on entity" as UC_Focus
+  }
+
+  package "Incident response" {
+    usecase "Initiate incident" as UC_Init
+    usecase "Start fire" as UC_Fire
+    usecase "Start road accident" as UC_Acc
+    usecase "Start infrastructure failure" as UC_Fail
+    usecase "Validate target" as UC_Validate
+    usecase "Dispatch unit" as UC_Dispatch
+    usecase "List suitable units" as UC_Cand
+    usecase "Resolve incident" as UC_Resolve
+    usecase "Move units along roads" as UC_Move
+    usecase "Record arrival / return" as UC_Arrive
+    usecase "Record event in history" as UC_Record
+    usecase "Show rule violation" as UC_Error
+  }
+
+  package "Investigation" {
+    usecase "View event history" as UC_History
+    usecase "Reconstruct earlier state" as UC_Reconstruct
+    usecase "Scrub timeline" as UC_Scrub
+    usecase "Return to latest state" as UC_Latest
+  }
+
+  package "Scenario control" {
+    usecase "Run / pause simulation" as UC_Run
+    usecase "Change speed (1x, 2x, 4x)" as UC_Speed
+    usecase "New scenario" as UC_New
+    usecase "Save scenario (JSON)" as UC_Save
+    usecase "Load scenario (JSON)" as UC_Load
+    usecase "Replay recorded events" as UC_Replay
+  }
+}
+
+User --> UC_Nav
+User --> UC_Select
+User --> UC_Focus
+User --> UC_Init
+User --> UC_Dispatch
+User --> UC_Resolve
+User --> UC_History
+User --> UC_Reconstruct
+User --> UC_Latest
+User --> UC_Run
+User --> UC_Speed
+User --> UC_New
+User --> UC_Save
+User --> UC_Load
+
+Clock --> UC_Move
+Clock --> UC_Arrive
+UC_Save --> FS
+UC_Load --> FS
+
+' Written parent-first so the specialised use cases sit to the right.
+UC_Init <|-- UC_Fire
+UC_Init <|-- UC_Acc
+UC_Init <|-- UC_Fail
+
+UC_Select ..> UC_Details : <<include>>
+UC_Init ..> UC_Validate : <<include>>
+UC_Init ..> UC_Record : <<include>>
+UC_Dispatch ..> UC_Cand : <<include>>
+UC_Dispatch ..> UC_Record : <<include>>
+UC_Resolve ..> UC_Record : <<include>>
+UC_Arrive ..> UC_Record : <<include>>
+UC_Init <.. UC_Error : <<extend>>
+UC_Dispatch <.. UC_Error : <<extend>>
+UC_Reconstruct <.. UC_Scrub : <<extend>>
+UC_Reconstruct ..> UC_Replay : <<include>>
+UC_Load ..> UC_Replay : <<include>>
+
+@enduml

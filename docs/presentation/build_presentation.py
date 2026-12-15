@@ -1,70 +1,222 @@
-"""Builds docs/DeadReckoning_Presentation.pptx (python-pptx).
+"""Builds docs/DeadReckoning_Presentation.pptx (python-pptx + Pillow).
 
 Run from the repository root:  python docs/presentation/build_presentation.py
-Visual direction: dark navy background, white / light-grey text, orange and
-red accents for incidents (as agreed in the reference material).
+
+Visual direction "Cinematic Geospatial Command", taken from the reference
+material: midnight-navy command-centre backgrounds with a faint GIS grid and
+street-network lines, cyan for spatial data, fire orange for incidents.
+Every screenshot is a real capture from `DeadReckoning --capture`; the cover
+uses the scene-only capture (panels hidden) with a gradient laid over it.
 """
+import random
 from pathlib import Path
 
+from PIL import Image, ImageDraw, ImageFilter
 from pptx import Presentation
 from pptx.dml.color import RGBColor
-from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
-from pptx.util import Emu, Inches, Pt
+from pptx.oxml.ns import qn
+from pptx.util import Inches, Pt
 
 ROOT = Path(__file__).resolve().parents[2]
 SHOTS = ROOT / "docs" / "screenshots"
+UML = ROOT / "docs" / "uml"
+GEN = ROOT / "docs" / "presentation" / "generated"
 OUT = ROOT / "docs" / "DeadReckoning_Presentation.pptx"
 
-NAVY = RGBColor(0x0B, 0x11, 0x20)
-PANEL = RGBColor(0x11, 0x18, 0x27)
-PANEL2 = RGBColor(0x16, 0x20, 0x33)
-BORDER = RGBColor(0x24, 0x32, 0x4A)
-WHITE = RGBColor(0xF1, 0xF5, 0xF9)
-GREY = RGBColor(0x94, 0xA3, 0xB8)
-ORANGE = RGBColor(0xFF, 0x8A, 0x3D)
-RED = RGBColor(0xEF, 0x44, 0x44)
-CYAN = RGBColor(0x38, 0xBD, 0xF8)
-GREEN = RGBColor(0x22, 0xC5, 0x5E)
-PURPLE = RGBColor(0xC0, 0x84, 0xFC)
+# --- palette (Presentation Color palette.png) --------------------------------
+HEX = {
+    "navy": "101B2B",   # main background
+    "deep": "233C55",   # panels, lines
+    "cyan": "20B8D5",   # spatial data and technology
+    "orange": "F07832", # incidents and action
+    "mist": "E8EDF2",   # text and contrast
+    "steel": "65758A",  # secondary information
+}
+NAVY, DEEP, CYAN, ORANGE, MIST, STEEL = (RGBColor.from_string(HEX[k]) for k in
+                                          ("navy", "deep", "cyan", "orange", "mist", "steel"))
+PANEL = RGBColor(0x15, 0x25, 0x39)
+SOFT = RGBColor(0xB4, 0xC0, 0xCD)   # body text on navy (between mist and steel)
 FONT = "Segoe UI"
 MONO = "Consolas"
 
+W_IN, H_IN = 13.333, 7.5
+PX_W, PX_H = 1920, 1080
+
+TOTAL_MAIN = 10
+
+
+def rgb(key, a=255):
+    h = HEX[key]
+    return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16), a)
+
+
+# =============================================================================
+# Generated backgrounds
+# =============================================================================
+def draw_grid(d, step, colour, x0=0, x1=PX_W):
+    for x in range((x0 // step) * step, x1, step):
+        d.line([(x, 0), (x, PX_H)], fill=colour, width=1)
+    for y in range(0, PX_H, step):
+        d.line([(x0, y), (x1, y)], fill=colour, width=1)
+
+
+def street_network(rng, region, n_paths, colour, node_colour, width=2):
+    """Manhattan-style polylines with nodes, like a road layer on a GIS map."""
+    layer = Image.new("RGBA", (PX_W, PX_H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    x0, y0, x1, y1 = region
+    for _ in range(n_paths):
+        x, y = rng.randint(x0, x1), rng.randint(y0, y1)
+        pts = [(x, y)]
+        for _ in range(rng.randint(3, 6)):
+            if rng.random() < 0.5:
+                x = min(max(x + rng.choice([-1, 1]) * rng.randint(60, 260), x0), x1)
+            else:
+                y = min(max(y + rng.choice([-1, 1]) * rng.randint(50, 200), y0), y1)
+            pts.append((x, y))
+        d.line(pts, fill=colour, width=width, joint="curve")
+        for p in pts:
+            r = 3
+            d.ellipse([p[0] - r, p[1] - r, p[0] + r, p[1] + r], fill=node_colour)
+    return layer
+
+
+def glow(centre, radius, colour):
+    layer = Image.new("RGBA", (PX_W, PX_H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    cx, cy = centre
+    d.ellipse([cx - radius, cy - radius, cx + radius, cy + radius], fill=colour)
+    return layer.filter(ImageFilter.GaussianBlur(radius * 0.55))
+
+
+def hud_corners(d, colour, inset=26, arm=46):
+    for (cx, cy, sx, sy) in ((inset, inset, 1, 1), (PX_W - inset, inset, -1, 1),
+                             (inset, PX_H - inset, 1, -1), (PX_W - inset, PX_H - inset, -1, -1)):
+        d.line([(cx, cy), (cx + sx * arm, cy)], fill=colour, width=2)
+        d.line([(cx, cy), (cx, cy + sy * arm)], fill=colour, width=2)
+
+
+def make_content_background(path):
+    rng = random.Random(7)
+    img = Image.new("RGBA", (PX_W, PX_H), rgb("navy"))
+    img.alpha_composite(glow((PX_W + 80, -60), 520, rgb("cyan", 46)))
+    img.alpha_composite(glow((-120, PX_H + 80), 460, rgb("orange", 34)))
+    d = ImageDraw.Draw(img)
+    draw_grid(d, 48, rgb("deep", 70))
+    draw_grid(d, 240, rgb("deep", 150))
+    img.alpha_composite(street_network(rng, (1380, 40, 1900, 330), 6, rgb("cyan", 55), rgb("cyan", 120)))
+    img.alpha_composite(street_network(rng, (20, 820, 520, 1060), 5, rgb("orange", 38), rgb("orange", 90)))
+    d = ImageDraw.Draw(img)
+    hud_corners(d, rgb("steel", 150))
+    img.convert("RGB").save(path, quality=92)
+
+
+def make_section_background(path):
+    """Darker variant with a stronger network for the message slides."""
+    rng = random.Random(11)
+    img = Image.new("RGBA", (PX_W, PX_H), rgb("navy"))
+    img.alpha_composite(glow((PX_W * 0.78, PX_H * 0.45), 560, rgb("cyan", 40)))
+    img.alpha_composite(glow((PX_W * 0.84, PX_H * 0.52), 120, rgb("orange", 120)))
+    d = ImageDraw.Draw(img)
+    draw_grid(d, 48, rgb("deep", 60))
+    img.alpha_composite(street_network(rng, (980, 60, 1880, 1020), 22, rgb("cyan", 70), rgb("cyan", 150)))
+    d = ImageDraw.Draw(img)
+    cx, cy = int(PX_W * 0.84), int(PX_H * 0.52)
+    for r, a in ((16, 255), (44, 130), (86, 60)):
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=rgb("orange", a), width=3)
+    hud_corners(d, rgb("steel", 150))
+    img.convert("RGB").save(path, quality=92)
+
+
+def make_cover(path):
+    shot = Image.open(SHOTS / "00_scene_cover.jpg").convert("RGBA")
+    w, h = shot.size
+    scale = PX_W / w
+    shot = shot.resize((PX_W, round(h * scale)), Image.LANCZOS)
+    top = (shot.height - PX_H) // 2
+    img = shot.crop((0, top, PX_W, top + PX_H))
+    # left-to-right and bottom gradients so the title reads over the city
+    grad = Image.new("RGBA", (PX_W, PX_H), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(grad)
+    navy = rgb("navy")[:3]
+    for x in range(PX_W):
+        t = x / PX_W
+        a = 250 if t < 0.28 else max(0, int(250 * (1 - (t - 0.28) / 0.42)))
+        gd.line([(x, 0), (x, PX_H)], fill=navy + (a,))
+    img.alpha_composite(grad)
+    grad = Image.new("RGBA", (PX_W, PX_H), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(grad)
+    for y in range(PX_H):
+        t = y / PX_H
+        a = 0 if t < 0.72 else int(200 * (t - 0.72) / 0.28)
+        gd.line([(0, y), (PX_W, y)], fill=navy + (a,))
+    img.alpha_composite(grad)
+    d = ImageDraw.Draw(img)
+    for x in range(0, 760, 48):
+        d.line([(x, 0), (x, PX_H)], fill=rgb("deep", 60))
+    for y in range(0, PX_H, 48):
+        d.line([(0, y), (760, y)], fill=rgb("deep", 60))
+    hud_corners(d, rgb("mist", 120))
+    img.convert("RGB").save(path, quality=92)
+
+
+# =============================================================================
+# pptx helpers
+# =============================================================================
 prs = Presentation()
-prs.slide_width = Inches(13.333)
-prs.slide_height = Inches(7.5)
+prs.slide_width = Inches(W_IN)
+prs.slide_height = Inches(H_IN)
 BLANK = prs.slide_layouts[6]
 SLIDE_NO = [0]
 
 
-def rect(slide, x, y, w, h, fill, line=None, shape=MSO_SHAPE.RECTANGLE):
+def set_alpha(shape, alpha):
+    """alpha 0..1 for a solid-filled shape."""
+    fill = shape.fill._xPr.find(qn("a:solidFill"))
+    clr = fill[0]
+    for old in clr.findall(qn("a:alpha")):
+        clr.remove(old)
+    clr.append(clr.makeelement(qn("a:alpha"), {"val": str(int(alpha * 100000))}))
+
+
+def rect(slide, x, y, w, h, fill=None, line=None, shape=MSO_SHAPE.RECTANGLE, alpha=None, line_w=1.0):
     s = slide.shapes.add_shape(shape, Inches(x), Inches(y), Inches(w), Inches(h))
-    s.fill.solid()
-    s.fill.fore_color.rgb = fill
+    if fill is None:
+        s.fill.background()
+    else:
+        s.fill.solid()
+        s.fill.fore_color.rgb = fill
+        if alpha is not None:
+            set_alpha(s, alpha)
     if line is None:
         s.line.fill.background()
     else:
         s.line.color.rgb = line
-        s.line.width = Pt(1)
+        s.line.width = Pt(line_w)
     s.shadow.inherit = False
+    if s.has_text_frame:
+        s.text_frame.text = ""
     return s
 
 
-def text(slide, x, y, w, h, content, size=16, color=WHITE, bold=False, font=FONT,
-         align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.TOP, spacing=1.1):
-    """content: str, or list of paragraphs; a paragraph is str or list of
+def text(slide, x, y, w, h, content, size=16, color=MIST, bold=False, font=FONT,
+         align=PP_ALIGN.LEFT, anchor=MSO_ANCHOR.TOP, spacing=1.1, space_after=0):
+    """content: str, or list of paragraphs; a paragraph is a str or a list of
     (text, color, bold) runs."""
     tb = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
     tf = tb.text_frame
     tf.word_wrap = True
     tf.vertical_anchor = anchor
-    tf.margin_left = tf.margin_right = Inches(0.05)
+    tf.margin_left = tf.margin_right = Inches(0.04)
     tf.margin_top = tf.margin_bottom = Inches(0.02)
     paras = content if isinstance(content, list) else [content]
     for i, para in enumerate(paras):
         p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
         p.alignment = align
         p.line_spacing = spacing
+        p.space_after = Pt(space_after)
         runs = para if isinstance(para, list) else [(para, color, bold)]
         for run_text, run_color, run_bold in runs:
             r = p.add_run()
@@ -76,586 +228,433 @@ def text(slide, x, y, w, h, content, size=16, color=WHITE, bold=False, font=FONT
     return tb
 
 
-def bullets(slide, x, y, w, h, items, size=16, color=WHITE, gap=6, marker=ORANGE):
-    """items: list of str or (str, level)."""
+def bullets(slide, x, y, w, h, items, size=15, color=SOFT, gap=6, marker=CYAN):
     tb = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
     tf = tb.text_frame
     tf.word_wrap = True
-    for i, it in enumerate(items):
-        body, level = (it, 0) if isinstance(it, str) else it
+    tf.margin_left = tf.margin_right = Inches(0.04)
+    for i, item in enumerate(items):
         p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
         p.space_after = Pt(gap)
+        p.line_spacing = 1.08
         m = p.add_run()
-        m.text = ("\u25A0  " if level == 0 else "      \u2013  ")
-        m.font.size = Pt(size - 6 if level == 0 else size - 2)
-        m.font.color.rgb = marker if level == 0 else GREY
+        m.text = "\u25C6  "
+        m.font.size = Pt(size - 5)
+        m.font.color.rgb = marker
         m.font.name = FONT
-        r = p.add_run()
-        r.text = body
-        r.font.size = Pt(size if level == 0 else size - 2)
-        r.font.color.rgb = color if level == 0 else GREY
-        r.font.name = FONT
+        runs = item if isinstance(item, list) else [(item, color, False)]
+        for t, c, b in runs:
+            r = p.add_run()
+            r.text = t
+            r.font.size = Pt(size)
+            r.font.color.rgb = c
+            r.font.bold = b
+            r.font.name = FONT
     return tb
 
 
-def code(slide, x, y, w, h, src, size=12):
-    box = rect(slide, x, y, w, h, RGBColor(0x0A, 0x0F, 0x1A), BORDER)
-    box.text_frame.text = ""
-    t = text(slide, x + 0.15, y + 0.1, w - 0.3, h - 0.2, src.strip("\n").split("\n"),
-             size=size, color=RGBColor(0xCB, 0xD5, 0xE1), font=MONO, spacing=1.0)
-    return t
-
-
-def picture(slide, path, x, y, w=None, h=None):
+def picture(slide, path, x, y, w=None, h=None, border=DEEP):
     pic = slide.shapes.add_picture(str(path), Inches(x), Inches(y),
                                    Inches(w) if w else None, Inches(h) if h else None)
-    pic.line.color.rgb = BORDER
-    pic.line.width = Pt(1)
+    if border is not None:
+        pic.line.color.rgb = border
+        pic.line.width = Pt(1.25)
     return pic
 
 
-def new_slide(title, kicker=None):
+def background(slide, path):
+    slide.shapes.add_picture(str(path), 0, 0, prs.slide_width, prs.slide_height)
+
+
+def line(slide, x1, y1, x2, y2, color=CYAN, width=1.25, dash=False):
+    c = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Inches(x1), Inches(y1), Inches(x2), Inches(y2))
+    c.line.color.rgb = color
+    c.line.width = Pt(width)
+    if dash:
+        ln = c.line._get_or_add_ln()
+        ln.append(ln.makeelement(qn("a:prstDash"), {"val": "dash"}))
+    return c
+
+
+def node_dot(slide, x, y, color=CYAN, r=0.06):
+    rect(slide, x - r, y - r, 2 * r, 2 * r, color, shape=MSO_SHAPE.OVAL)
+
+
+def header(slide, number, kicker, title):
+    text(slide, 0.62, 0.42, 9, 0.3, f"{number:02d}  \u00B7  {kicker.upper()}", size=11,
+         color=CYAN, bold=True, font=MONO)
+    text(slide, 0.62, 0.7, 12.1, 0.75, title, size=28, bold=True, color=MIST)
+    line(slide, 0.66, 1.43, 2.4, 1.43, CYAN, 1.5)
+    node_dot(slide, 2.4, 1.43, CYAN, 0.05)
+    line(slide, 2.45, 1.43, 12.7, 1.43, DEEP, 0.75)
+
+
+def footer(slide, number):
+    text(slide, 0.62, 7.02, 8, 0.25, "DEAD RECKONING  \u00B7  CS-212 OBJECT-ORIENTED PROGRAMMING  \u00B7  NUST IGIS",
+         size=9, color=STEEL, font=MONO)
+    label = f"{number:02d} / {TOTAL_MAIN:02d}" if number <= TOTAL_MAIN else "APPENDIX"
+    text(slide, 10.7, 7.02, 2.0, 0.25, label, size=9, color=STEEL, font=MONO, align=PP_ALIGN.RIGHT)
+
+
+def content_slide(kicker, title):
     SLIDE_NO[0] += 1
     s = prs.slides.add_slide(BLANK)
-    bg = s.background.fill
-    bg.solid()
-    bg.fore_color.rgb = NAVY
-    rect(s, 0, 0, 0.12, 7.5, ORANGE)
-    if kicker:
-        text(s, 0.6, 0.35, 10, 0.35, kicker.upper(), size=12, color=ORANGE, bold=True)
-    text(s, 0.6, 0.65, 12, 0.8, title, size=30, bold=True)
-    rect(s, 0.6, 1.42, 1.2, 0.05, ORANGE)
-    text(s, 0.6, 7.0, 8, 0.3, "DEAD RECKONING  \u00B7  CS-212 Object-Oriented Programming",
-         size=10, color=GREY)
-    text(s, 11.8, 7.0, 1.0, 0.3, f"{SLIDE_NO[0]:02d}", size=10, color=GREY, align=PP_ALIGN.RIGHT)
+    background(s, GEN / "bg_content.jpg")
+    header(s, SLIDE_NO[0], kicker, title)
+    footer(s, SLIDE_NO[0])
     return s
 
 
-def card(slide, x, y, w, h, title, body, accent=ORANGE, size=13):
-    rect(slide, x, y, w, h, PANEL, BORDER)
-    rect(slide, x, y, w, 0.06, accent)
-    text(slide, x + 0.2, y + 0.18, w - 0.4, 0.4, title, size=16, bold=True, color=accent)
-    if isinstance(body, list):
-        bullets(slide, x + 0.2, y + 0.65, w - 0.4, h - 0.75, body, size=size, gap=3, marker=accent)
-    else:
-        text(slide, x + 0.2, y + 0.65, w - 0.4, h - 0.75, body, size=size, color=GREY)
+def panel(slide, x, y, w, h, accent=CYAN, title=None, title_size=15):
+    rect(slide, x, y, w, h, PANEL, DEEP, alpha=0.88)
+    rect(slide, x, y, w, 0.05, accent)
+    if title:
+        text(slide, x + 0.2, y + 0.16, w - 0.4, 0.4, title, size=title_size, bold=True, color=accent)
 
 
-# --------------------------------------------------------------------------- 1
-def slide_title():
+def tag(slide, x, y, label, color=CYAN, w=None):
+    w = w or 0.22 + 0.085 * len(label)
+    rect(slide, x, y, w, 0.32, PANEL, color, shape=MSO_SHAPE.ROUNDED_RECTANGLE, line_w=0.75)
+    text(slide, x, y + 0.035, w, 0.26, label, size=10, color=color, font=MONO, align=PP_ALIGN.CENTER)
+    return w
+
+
+def caption(slide, x, y, w, label, body):
+    text(slide, x, y, w, 0.3, [[(label + "  ", CYAN, True), (body, SOFT, False)]], size=11)
+
+
+# =============================================================================
+# Slides
+# =============================================================================
+def slide_cover():
     SLIDE_NO[0] += 1
     s = prs.slides.add_slide(BLANK)
-    s.background.fill.solid()
-    s.background.fill.fore_color.rgb = NAVY
-    pic = s.shapes.add_picture(str(SHOTS / "04_multiple_incidents.png"), Inches(6.2), Inches(0),
-                               height=Inches(7.5))
-    # crop to the city canvas region and darken with an overlay
-    pic.crop_left, pic.crop_right = 0.36, 0.265  # 37.5 % of width x 67 % of height = 7.13 x 7.5 in
-    pic.crop_top, pic.crop_bottom = 0.03, 0.30
-    pic.width = Inches(7.133)
-    pic.height = Inches(7.5)
-    shade = rect(s, 6.2, 0, 7.133, 7.5, NAVY)
-    shade.fill.fore_color.rgb = NAVY
-    from pptx.oxml.ns import qn
-    sp = shade.fill._xPr.find(qn("a:solidFill"))
-    clr = sp[0]
-    alpha = clr.makeelement(qn("a:alpha"), {"val": "45000"})
-    clr.append(alpha)
-    rect(s, 0, 0, 0.12, 7.5, ORANGE)
-
-    text(s, 0.7, 0.8, 6, 0.4, "NUST  \u00B7  INSTITUTE OF GEOGRAPHICAL INFORMATION SYSTEMS", size=12,
-         color=ORANGE, bold=True)
-    text(s, 0.7, 1.35, 5.4, 1.9, ["DEAD", "RECKONING"], size=52, bold=True, spacing=0.95)
-    text(s, 0.7, 3.2, 5.2, 1.0, "An Object-Oriented Urban Incident Simulation and Reconstruction System",
-         size=19, color=GREY)
-    rect(s, 0.7, 4.25, 1.4, 0.06, ORANGE)
-    text(s, 0.7, 4.5, 5.4, 1.6, [
-        [("CS-212 Object-Oriented Programming", WHITE, True)],
-        [("Complex Engineering Problem  \u00B7  BE-2025, 3rd Semester", GREY, False)],
-        [("C++17  \u00B7  Qt 6 Widgets  \u00B7  CMake  \u00B7  JSON", GREY, False)],
-    ], size=15)
-    text(s, 0.7, 6.15, 5.6, 0.9, [
-        [("Team: ", ORANGE, True), ("[Student 1]  \u00B7  [Student 2]  \u00B7  [Student 3]", WHITE, False)],
-        [("Submitted to: ", ORANGE, True), ("Ms Alvina Anjum", WHITE, False)],
-    ], size=13)
+    background(s, GEN / "cover.jpg")
+    text(s, 0.75, 0.62, 7, 0.3, "NUST  \u00B7  INSTITUTE OF GEOGRAPHICAL INFORMATION SYSTEMS",
+         size=11, color=CYAN, bold=True, font=MONO)
+    text(s, 0.75, 1.35, 6.5, 2.2, ["DEAD", "RECKONING"], size=60, bold=True, spacing=0.9)
+    rect(s, 0.8, 3.38, 0.5, 0.06, ORANGE)
+    line(s, 1.32, 3.41, 3.4, 3.41, STEEL, 0.75)
+    text(s, 0.75, 3.6, 5.6, 0.9, "An Object-Oriented Urban Incident Simulation and Reconstruction System",
+         size=18, color=SOFT)
+    text(s, 0.75, 4.55, 5.6, 0.8, [[("Every emergency happens somewhere. ", MIST, True),
+                                    ("Understanding that place can change how we respond.", SOFT, False)]],
+         size=14, spacing=1.15)
+    tag(s, 0.78, 5.5, "C++17")
+    tag(s, 1.55, 5.5, "QT 6")
+    tag(s, 2.25, 5.5, "QT QUICK 3D")
+    tag(s, 3.57, 5.5, "QML")
+    tag(s, 4.15, 5.5, "CMAKE \u00B7 JSON")
+    text(s, 0.75, 6.1, 6.5, 0.9, [
+        [("CS-212 Object-Oriented Programming  \u00B7  Complex Engineering Problem  \u00B7  BE-2025", SOFT, False)],
+        [("Team  ", ORANGE, True), ("[Student 1]  \u00B7  [Student 2]  \u00B7  [Student 3]", MIST, False),
+         ("      Submitted to  ", ORANGE, True), ("Ms Alvina Anjum", MIST, False)],
+    ], size=12, spacing=1.25)
 
 
-# --------------------------------------------------------------------------- 2
 def slide_problem():
-    s = new_slide("Problem and objectives", "Why this project")
-    text(s, 0.6, 1.75, 5.9, 2.6, [
-        "City incidents such as building fires, road accidents and utility failures change the state "
-        "of many connected objects. A static map only shows the current condition, so it cannot "
-        "answer the investigator's question: what did the city look like at 08:03?",
+    s = content_slide("The problem", "A map shows the present. An investigation needs the past.")
+    text(s, 0.62, 1.75, 6.2, 2.4, [
+        "A building fire, a crash on a main road and a substation failure each change the state of "
+        "many connected objects: the target, the roads around it and the units sent to it.",
         "",
-        "DEAD RECKONING models a small city as interacting objects, records every state change "
-        "in order, and rebuilds any earlier moment by replaying that record.",
-    ], size=16, color=GREY, spacing=1.2)
-    card(s, 6.9, 1.75, 5.8, 4.9, "Objectives", [
-        "Model buildings, roads and emergency units with meaningful class hierarchies",
-        "Demonstrate abstraction, encapsulation, inheritance and polymorphism in working code",
-        "Simulate three incident types with simple, deterministic rules",
-        "Keep a chronological event history and reconstruct earlier states",
-        "Save and load scenarios as readable JSON",
-        "Use a three-layer architecture with a Qt desktop interface",
-    ], size=15)
+        [("A live map answers ", SOFT, False), ("\u201Cwhat is happening now?\u201D", MIST, True),
+         (" After the event, reviewers ask ", SOFT, False),
+         ("\u201Cwhat did the city look like at 08:03, and who was where?\u201D", ORANGE, True)],
+    ], size=15, color=SOFT, spacing=1.2)
+    panel(s, 0.62, 4.3, 6.2, 2.45, ORANGE, "What is missing in a static view")
+    bullets(s, 0.82, 4.8, 5.8, 1.9, [
+        "No ordered record of who did what and when",
+        "No way to rebuild an earlier state of the city",
+        "Rules (who may respond to what) live in people's heads",
+    ], size=14, marker=ORANGE)
+    panel(s, 7.1, 1.75, 5.6, 5.0, CYAN, "Objectives")
+    bullets(s, 7.3, 2.3, 5.2, 4.4, [
+        "Model buildings, roads and emergency units as C++ class hierarchies",
+        "Simulate fires, road accidents and infrastructure failures with clear rules",
+        "Dispatch units that drive along the street network",
+        "Record every state change as an event, in order",
+        "Rebuild any earlier state by replaying events",
+        "Show it all in an interactive 3D city (Qt Quick 3D)",
+        "Save and load scenarios as JSON",
+    ], size=14)
 
 
-# --------------------------------------------------------------------------- 3
-def slide_workflow():
-    s = new_slide("What a user can do", "Core workflow")
-    steps = [
-        ("1", "View the city", "17 roads, 20 buildings (3 utilities) and 6 emergency units at fixed coordinates", CYAN),
-        ("2", "Start an incident", "Fire on a building, accident on a road, failure at a utility", RED),
-        ("3", "Dispatch units", "Fire trucks, ambulances and repair crews; ETA from distance and speed", ORANGE),
-        ("4", "Resolve", "Allowed once a primary responder is on scene; units return to base", GREEN),
-        ("5", "Investigate", "Pick any event in the timeline and rebuild the city at that moment", PURPLE),
+def slide_gis():
+    SLIDE_NO[0] += 1
+    s = prs.slides.add_slide(BLANK)
+    background(s, GEN / "bg_section.jpg")
+    header(s, SLIDE_NO[0], "GIS and emergency response", "Location is part of every decision")
+    footer(s, SLIDE_NO[0])
+    text(s, 0.62, 1.75, 7.2, 1.3, [[("\u201CEvery emergency happens somewhere. ", MIST, True),
+                                    ("Understanding that place can change how we respond.\u201D", ORANGE, True)]],
+         size=22, spacing=1.1)
+    cards = [
+        ("PLACE", "Features with geometry",
+         "Buildings have footprints and floors, roads are segments with lanes. Clicking the 3D city "
+         "is a spatial query: which feature is here?", CYAN),
+        ("NETWORK", "Roads form a graph",
+         "17 road segments meet at 12 intersections. Units take the shortest path; a blocked road "
+         "costs six times more, so traffic routes around it.", CYAN),
+        ("PROXIMITY", "Bases and service areas",
+         "Each unit starts from its home base building. A failed power substation takes its 260 m "
+         "service radius offline, drawn on the ground.", ORANGE),
+        ("TIME", "State changes over time",
+         "Every change is a timestamped event. The city at 08:03 is the initial city plus the events "
+         "up to 08:03.", ORANGE),
     ]
-    w, gap, y = 2.35, 0.13, 2.0
-    for i, (n, t, d, c) in enumerate(steps):
-        x = 0.6 + i * (w + gap)
-        rect(s, x, y, w, 3.2, PANEL, BORDER)
-        rect(s, x, y, w, 0.08, c)
-        circle = rect(s, x + 0.25, y + 0.35, 0.7, 0.7, c, shape=MSO_SHAPE.OVAL)
-        text(s, x + 0.25, y + 0.43, 0.7, 0.55, n, size=22, bold=True, color=NAVY, align=PP_ALIGN.CENTER)
-        text(s, x + 0.2, y + 1.25, w - 0.4, 0.5, t, size=17, bold=True)
-        text(s, x + 0.2, y + 1.75, w - 0.4, 1.4, d, size=13, color=GREY)
-    text(s, 0.6, 5.6, 12, 1.0, [
-        [("Every action becomes an ", GREY, False), ("Event", ORANGE, True),
-         (" object. The engine applies it, the logger records it, and the GUI updates through Qt signals. "
-          "Invalid requests throw exceptions and never reach the history.", GREY, False)],
-    ], size=15)
+    w, gap = 3.55, 0.17
+    for i, (k, t, body, c) in enumerate(cards):
+        x = 0.62 + (i % 2) * (w + gap)
+        y = 3.15 + (i // 2) * 1.9
+        panel(s, x, y, w, 1.75, c)
+        text(s, x + 0.2, y + 0.16, w - 0.4, 0.3, k, size=11, color=c, bold=True, font=MONO)
+        text(s, x + 0.2, y + 0.43, w - 0.4, 0.35, t, size=14, bold=True)
+        text(s, x + 0.2, y + 0.8, w - 0.4, 0.95, body, size=11, color=SOFT, spacing=1.05)
+    text(s, 8.2, 6.35, 4.5, 0.5, "Educational model: no real GIS data. The concepts, not the dataset, are the point.",
+         size=10, color=STEEL, align=PP_ALIGN.RIGHT)
 
 
-# --------------------------------------------------------------------------- 4
-def slide_interface():
-    s = new_slide("Application interface", "Presentation layer")
-    picture(s, SHOTS / "04_multiple_incidents.png", 0.6, 1.7, w=8.4)
-    notes = [
-        ("Left panel", "Incident type, severity, target check, open incidents, emergency units, dispatch and resolve", ORANGE),
-        ("City canvas", "Custom QPainter view: click to select, hover tooltips, pulsing incident markers, routes", CYAN),
-        ("Right panel", "Details of the selected building, road or unit, plus a city overview", GREEN),
-        ("Bottom panel", "Clock, LIVE / HISTORICAL badge, chronological event table, reconstruction slider", PURPLE),
+def slide_solution():
+    s = content_slide("Proposed solution", "DEAD RECKONING: simulate, respond, reconstruct")
+    picture(s, SHOTS / "01_city_overview.jpg", 0.62, 1.72, w=7.6)
+    caption(s, 0.62, 1.72 + 7.6 / 1.702 + 0.05, 7.6, "Real capture.",
+            "Default city: 17 roads, 20 buildings (3 utilities), 6 emergency units.")
+    feats = [
+        ("3D city", "Qt Quick 3D scene, rotate / pan / zoom, click to select", CYAN),
+        ("Incidents", "Fire, road accident, infrastructure failure, each with visible effects", ORANGE),
+        ("Dispatch", "Units drive along roads; Available \u2192 Responding \u2192 At Scene \u2192 Returning", CYAN),
+        ("Event history", "Every change recorded in order with time, type, entity and description", CYAN),
+        ("Reconstruction", "Pick an event and see the city exactly as it was", ORANGE),
+        ("Persistence", "Scenarios saved and loaded as JSON on a worker thread", CYAN),
     ]
-    y = 1.7
-    for title, body, c in notes:
-        rect(s, 9.3, y, 0.07, 1.05, c)
-        text(s, 9.5, y - 0.02, 3.3, 0.4, title, size=15, bold=True, color=c)
-        text(s, 9.5, y + 0.33, 3.3, 0.8, body, size=12, color=GREY)
-        y += 1.25
+    y = 1.72
+    for t, body, c in feats:
+        rect(s, 8.5, y + 0.04, 0.06, 0.58, c)
+        text(s, 8.7, y, 4.0, 0.3, t, size=14, bold=True, color=MIST)
+        text(s, 8.7, y + 0.3, 4.0, 0.45, body, size=11, color=SOFT, spacing=1.0)
+        y += 0.8
 
 
-def chip(slide, x, y, w, label, color=WHITE, fill=PANEL2):
-    rect(slide, x, y, w, 0.42, fill, BORDER, shape=MSO_SHAPE.ROUNDED_RECTANGLE)
-    text(slide, x, y + 0.06, w, 0.32, label, size=12, color=color, font=MONO, align=PP_ALIGN.CENTER)
-
-
-def arrow_down(slide, x, y, h=0.35):
-    a = slide.shapes.add_shape(MSO_SHAPE.DOWN_ARROW, Inches(x), Inches(y), Inches(0.35), Inches(h))
-    a.fill.solid()
-    a.fill.fore_color.rgb = ORANGE
-    a.line.fill.background()
-
-
-# --------------------------------------------------------------------------- 5
 def slide_architecture():
-    s = new_slide("Three-layer architecture", "System design")
-    layers = [
-        ("PRESENTATION", "src/ui  \u00B7  Qt Widgets", CYAN,
-         ["MainWindow", "CityView", "IncidentPanel", "EntityInfoPanel", "EventHistoryPanel", "theme"]),
-        ("BUSINESS LOGIC", "src/core  \u00B7  QtCore only, no widgets", ORANGE,
-         ["SimulationEngine", "City", "CityEntity tree", "Event tree", "EventLogger", "Investigation"]),
-        ("DATA", "src/data  \u00B7  JSON files", GREEN,
-         ["ScenarioRepository", "QJsonDocument", "QSaveFile", "QtConcurrent", "*.json scenarios"]),
-    ]
-    y = 1.75
-    for name, sub, c, items in layers:
-        rect(s, 0.6, y, 12.1, 1.25, PANEL, BORDER)
-        rect(s, 0.6, y, 0.08, 1.25, c)
-        text(s, 0.85, y + 0.2, 2.6, 0.4, name, size=16, bold=True, color=c)
-        text(s, 0.85, y + 0.62, 2.8, 0.5, sub, size=11, color=GREY)
-        x = 3.8
-        for it in items:
-            w = 0.2 + 0.095 * len(it)
-            chip(s, x, y + 0.42, w, it)
-            x += w + 0.12
-        y += 1.25
-        if y < 5.4:
-            arrow_down(s, 6.5, y + 0.02, 0.3)
-            y += 0.37
-    text(s, 0.6, 6.35, 12.1, 0.6, [
-        [("GUI \u2192 engine: ", ORANGE, True), ("Qt signals request actions; ", GREY, False),
-         ("engine \u2192 GUI: ", ORANGE, True), ("cityChanged, eventRecorded, viewModeChanged, clockChanged. ", GREY, False),
-         ("Views hold a const reference to the engine, so they can read but never modify the simulation.", GREY, False)]
-    ], size=13)
+    s = content_slide("System architecture", "Five layers, one direction of control")
+    picture(s, UML / "architecture_diagram.png", 0.62, 1.68, h=5.2)
+    x = 0.62 + 5.2 * 2359 / 1767 + 0.3
+    w = 12.71 - x
+    panel(s, x, 1.68, w, 5.2, CYAN, "How the layers talk")
+    bullets(s, x + 0.2, 2.2, w - 0.35, 4.6, [
+        [("QML", MIST, True), (" draws the city and panels and never touches domain classes.", SOFT, False)],
+        [("SimulationController", MIST, True), (" exposes list models, properties and Q_INVOKABLE requests.", SOFT, False)],
+        [("SimulationEngine", MIST, True), (" is the only writer of state; every change is an Event.", SOFT, False)],
+        [("Domain model", MIST, True), (" (dr_core) needs only Qt Core, so 61 tests run without a GUI.", SOFT, False)],
+        [("ScenarioRepository", MIST, True), (" writes JSON through QSaveFile and QtConcurrent.", SOFT, False)],
+    ], size=12, gap=7)
 
 
-def node(slide, x, y, w, label, stereo=None, color=WHITE, accent=BORDER):
-    h = 0.62 if stereo else 0.46
-    rect(slide, x, y, w, h, PANEL2, accent)
-    if stereo:
-        text(slide, x, y + 0.03, w, 0.25, stereo, size=9, color=GREY, align=PP_ALIGN.CENTER)
-        text(slide, x, y + 0.25, w, 0.32, label, size=12, bold=True, color=color, font=MONO, align=PP_ALIGN.CENTER)
-    else:
-        text(slide, x, y + 0.08, w, 0.32, label, size=12, bold=True, color=color, font=MONO, align=PP_ALIGN.CENTER)
-    return (x + w / 2, y, y + h)
-
-
-def link(slide, parent, child):
-    """Straight connector from child top to parent bottom (inheritance)."""
-    c = slide.shapes.add_connector(1, Inches(child[0]), Inches(child[1]), Inches(parent[0]), Inches(parent[2]))
-    c.line.color.rgb = GREY
-    c.line.width = Pt(1.25)
-    ln = c.line._get_or_add_ln()
-    from pptx.oxml.ns import qn
-    tail = ln.makeelement(qn("a:tailEnd"), {"type": "triangle", "w": "med", "len": "med"})
-    ln.append(tail)
-
-
-# --------------------------------------------------------------------------- 6
-def slide_hierarchy():
-    s = new_slide("Class hierarchies", "Inheritance")
-    text(s, 0.6, 1.65, 6, 0.35, "City entities", size=15, bold=True, color=ORANGE)
-    root = node(s, 2.1, 2.05, 2.6, "CityEntity", "\u00ABabstract\u00BB", ORANGE, ORANGE)
-    b = node(s, 0.6, 3.15, 1.8, "Building")
-    r = node(s, 2.5, 3.15, 1.4, "Road")
-    v = node(s, 4.1, 3.15, 1.9, "Vehicle", "\u00ABabstract\u00BB")
-    for ch in (b, r, v):
-        link(s, root, ch)
-    u = node(s, 0.35, 4.25, 2.3, "UtilityFacility")
-    link(s, b, u)
-    ev = node(s, 3.75, 4.25, 2.6, "EmergencyVehicle", "\u00ABabstract\u00BB")
-    link(s, v, ev)
-    ft = node(s, 2.45, 5.4, 1.4, "FireTruck")
-    am = node(s, 3.95, 5.4, 1.4, "Ambulance")
-    rc = node(s, 5.45, 5.4, 1.4, "RepairCrew")
-    for ch in (ft, am, rc):
-        link(s, ev, ch)
-
-    text(s, 7.2, 1.65, 6, 0.35, "Events", size=15, bold=True, color=ORANGE)
-    e = node(s, 9.0, 2.05, 2.2, "Event", "\u00ABabstract\u00BB", ORANGE, ORANGE)
-    ie = node(s, 7.0, 3.15, 2.1, "IncidentEvent", "\u00ABabstract\u00BB")
-    d = node(s, 9.25, 3.15, 1.15, "Dispatch")
-    a = node(s, 10.5, 3.15, 1.05, "Arrival")
-    rs = node(s, 11.65, 3.15, 1.15, "Resolution")
-    for ch in (ie, d, a, rs):
-        link(s, e, ch)
-    f = node(s, 6.7, 4.3, 1.0, "Fire")
-    ac = node(s, 8.95, 4.3, 1.35, "Accident")
-    inf = node(s, 6.95, 5.15, 2.6, "InfrastructureFailure")
-    for ch in (f, ac, inf):
-        link(s, ie, ch)
-    text(s, 10.15, 5.5, 2.9, 1.45, [
-        [("Composition: ", ORANGE, True), ("City owns entities and incidents; the engine owns the cities, log and clock.", GREY, False)],
-        [("Association: ", ORANGE, True), ("Investigation and the views use references they do not own.", GREY, False)],
-    ], size=11)
-
-
-# --------------------------------------------------------------------------- 7
-def slide_principles():
-    s = new_slide("The four OOP principles in the code", "Object-oriented design")
+def slide_oop():
+    s = content_slide("Object-oriented design", "Hierarchies that carry real behaviour")
+    iw = 10.2
+    picture(s, UML / "class_overview.png", 0.62 + (12.08 - iw) / 2, 1.62, w=iw)
+    y = 1.62 + iw * 1301 / 3341 + 0.14
     items = [
-        ("Abstraction", CYAN,
-         "CityEntity, Vehicle, EmergencyVehicle, Event and IncidentEvent are abstract. The engine works "
-         "with the interface, not the concrete class.",
-         "// CityEntity\nvirtual Condition\n  condition() const = 0;\n// Event\nvirtual void\n  apply(City&) const = 0;"),
-        ("Encapsulation", GREEN,
-         "All state is private. A Building can only change through ignite(), extinguish() and "
-         "applyDamage(); the GUI only gets const references.",
-         "private:\n  Condition m_condition;\n  int m_integrity = 100;"),
-        ("Inheritance", ORANGE,
-         "Three-level hierarchies: CityEntity \u2192 Building \u2192 UtilityFacility and "
-         "CityEntity \u2192 Vehicle \u2192 EmergencyVehicle \u2192 FireTruck.",
-         "class UtilityFacility\n  : public Building { ... };"),
-        ("Polymorphism", RED,
-         "Overridden acceptsIncident(), roleFor(), apply(), clone(), toJson() and resolveIncident() "
-         "are called through base-class pointers.",
-         "unique_ptr<Event> e =\n make_unique<FireEvent>\n   (...);\ne->apply(city);\n// virtual call"),
+        ("ABSTRACTION", "CityEntity, Vehicle, EmergencyVehicle, Event and IncidentEvent are abstract interfaces.", CYAN),
+        ("ENCAPSULATION", "State is private; a Building changes only via ignite(), extinguish(), applyDamage().", CYAN),
+        ("INHERITANCE", "CityEntity \u2192 Vehicle \u2192 EmergencyVehicle \u2192 FireTruck: four levels.", ORANGE),
+        ("POLYMORPHISM", "acceptsIncident(), roleFor(), apply(), clone() are called through base pointers.", ORANGE),
     ]
-    w, h = 5.95, 2.45
-    for i, (title, c, body, snippet) in enumerate(items):
-        x = 0.6 + (i % 2) * (w + 0.2)
-        y = 1.75 + (i // 2) * (h + 0.2)
-        rect(s, x, y, w, h, PANEL, BORDER)
-        rect(s, x, y, w, 0.06, c)
-        text(s, x + 0.2, y + 0.18, w - 0.4, 0.4, title, size=17, bold=True, color=c)
-        text(s, x + 0.2, y + 0.6, 2.85, h - 0.7, body, size=12, color=GREY)
-        code(s, x + 3.15, y + 0.6, w - 3.35, h - 0.8, snippet, size=10)
+    w, gap = 2.9, 0.16
+    h = 6.85 - y
+    for i, (k, body, c) in enumerate(items):
+        x = 0.62 + i * (w + gap)
+        panel(s, x, y, w, h, c)
+        text(s, x + 0.16, y + 0.13, w - 0.3, 0.3, k, size=11, bold=True, color=c, font=MONO)
+        text(s, x + 0.16, y + 0.42, w - 0.3, h - 0.45, body, size=11, color=SOFT, spacing=1.03)
 
 
-# --------------------------------------------------------------------------- 8
-def slide_polymorphism():
-    s = new_slide("Polymorphism at work: one apply() for every incident", "Template method + virtual dispatch")
-    code(s, 0.6, 1.75, 6.6, 4.9, '''
-void IncidentEvent::apply(City& city) const   // final
-{
-    CityEntity& target = city[m_targetId];   // throws if unknown
-
-    // each entity class decides what it accepts
-    if (!target.acceptsIncident(type()))
-        throw InvalidTargetError(...);
-    if (city.openIncidentOn(m_targetId))
-        throw InvalidOperationError(...);
-
-    applyEffect(target);       // virtual hook
-    city.addIncident(Incident(m_incidentId, type(),
-                     m_targetId, m_severity, time()));
-}
-
-void FireEvent::applyEffect(CityEntity& t) const
-{   requireKind<Building>(t, "building").ignite(severity()); }
-''', size=11)
-    card(s, 7.45, 1.75, 5.25, 2.35, "Entities decide validity", [
-        "Building accepts Fire",
-        "UtilityFacility adds InfrastructureFailure, then calls Building::acceptsIncident()",
-        "Road accepts Accident only",
-    ], accent=CYAN, size=12)
-    card(s, 7.45, 4.3, 5.25, 2.35, "Units decide their role", [
-        "FireTruck: Fire primary, Accident support",
-        "Ambulance: Accident primary, Fire support",
-        "RepairCrew: InfrastructureFailure primary",
-        "Resolution requires a primary unit on scene",
-    ], accent=ORANGE, size=12)
+def slide_workflows():
+    s = content_slide("Core functionality", "From incident to resolution")
+    shots = [
+        ("02_fire_incident.jpg", "FIRE", "Building ignites; flames and smoke; integrity drops", ORANGE),
+        ("05_road_accident.jpg", "ROAD ACCIDENT", "Road closed; crashed cars and hazard light", ORANGE),
+        ("04_multiple_incidents.jpg", "INFRASTRUCTURE FAILURE", "Substation offline; service radius shown", CYAN),
+    ]
+    w, gap = 3.95, 0.12
+    ph = w / 1.702
+    for i, (f, k, body, c) in enumerate(shots):
+        x = 0.62 + i * (w + gap)
+        picture(s, SHOTS / f, x, 1.68, w=w)
+        text(s, x, 1.68 + ph + 0.06, w, 0.28, k, size=11, bold=True, color=c, font=MONO)
+        text(s, x, 1.68 + ph + 0.32, w, 0.3, body, size=11, color=SOFT)
+    y = 1.68 + ph + 0.82
+    stages = [("AVAILABLE", STEEL), ("RESPONDING", CYAN), ("AT SCENE", ORANGE), ("RETURNING", STEEL), ("AVAILABLE", STEEL)]
+    sw = 2.25  # 5 shapes + 4 gaps fit in 12.08 in
+    for i, (name, c) in enumerate(stages):
+        x = 0.62 + i * (sw + 0.15)
+        shp = MSO_SHAPE.PENTAGON if i == 0 else MSO_SHAPE.CHEVRON
+        rect(s, x, y, sw + 0.1, 0.5, PANEL, c, shape=shp, alpha=0.9)
+        text(s, x + 0.25, y + 0.11, sw - 0.3, 0.3, name, size=11, bold=True, color=c, font=MONO, align=PP_ALIGN.CENTER)
+    text(s, 0.62, y + 0.62, 12.1, 0.9, [
+        [("Dispatch ", MIST, True), ("routes a unit over the road graph (Dijkstra). ", SOFT, False),
+         ("Arrival ", MIST, True), ("is recorded when the clock reaches the ETA. ", SOFT, False),
+         ("Resolution ", MIST, True), ("needs a primary unit on scene (FireTruck for fire, Ambulance for accidents, "
+                                       "RepairCrew for failures). All responders then drive back to base.", SOFT, False)],
+    ], size=12, spacing=1.1)
 
 
-def table(slide, x, y, w, rows, col_w, size=11, header_color=ORANGE, row_h=0.36, mono_col=1):
-    shape = slide.shapes.add_table(len(rows), len(rows[0]), Inches(x), Inches(y), Inches(w),
-                                   Inches(row_h * len(rows)))
-    tbl = shape.table
-    for i, cw in enumerate(col_w):
-        tbl.columns[i].width = Inches(cw)
-    for r, row in enumerate(rows):
-        tbl.rows[r].height = Inches(row_h)
-        for c, val in enumerate(row):
-            cell = tbl.cell(r, c)
-            cell.fill.solid()
-            cell.fill.fore_color.rgb = PANEL2 if r == 0 else (PANEL if r % 2 else NAVY)
-            cell.margin_left = cell.margin_right = Inches(0.08)
-            cell.margin_top = cell.margin_bottom = Inches(0.03)
-            cell.vertical_anchor = MSO_ANCHOR.MIDDLE
-            tf = cell.text_frame
-            tf.word_wrap = True
-            p = tf.paragraphs[0]
-            p.text = ""
-            run = p.add_run()
-            run.text = val
-            run.font.size = Pt(size)
-            run.font.name = MONO if (c == mono_col and r > 0) else FONT
-            run.font.bold = r == 0 or c == 0
-            run.font.color.rgb = header_color if r == 0 else (WHITE if c == 0 else GREY)
-    return tbl
+def slide_reconstruction():
+    s = content_slide("Historical reconstruction", "Rebuild any moment by replaying the record")
+    picture(s, SHOTS / "06_historical_reconstruction.jpg", 5.25, 1.68, w=7.45)
+    caption(s, 5.25, 1.68 + 7.45 / 1.702 + 0.05, 7.45, "Real capture.",
+            "City after event #2 (08:01): Northgate Market burning, Engine 1 just dispatched.")
+    steps = [
+        ("Keep the initial city", "stored once when the scenario starts"),
+        ("Record events in order", "OrderedLog<LogEntry>, append-only"),
+        ("Pick a moment", "click an event or drag along the timeline"),
+        ("Copy and replay", "City copy(initial); apply events 0..k"),
+        ("Show it as history", "desaturated, orange frame; live clock keeps running"),
+    ]
+    y = 1.72
+    for i, (t, d) in enumerate(steps):
+        rect(s, 0.62, y, 0.44, 0.44, PANEL, ORANGE if i == 3 else CYAN, shape=MSO_SHAPE.OVAL, line_w=1.5)
+        text(s, 0.62, y + 0.07, 0.44, 0.3, str(i + 1), size=13, bold=True,
+             color=ORANGE if i == 3 else CYAN, align=PP_ALIGN.CENTER, font=MONO)
+        if i < len(steps) - 1:
+            line(s, 0.84, y + 0.46, 0.84, y + 0.84, DEEP, 1.0)
+        text(s, 1.22, y - 0.02, 3.9, 0.3, t, size=14, bold=True)
+        text(s, 1.22, y + 0.27, 3.9, 0.3, d, size=11, color=SOFT, font=MONO if i in (1, 3) else FONT)
+        y += 0.86
+    panel(s, 0.62, 6.08, 4.35, 0.78, ORANGE)
+    text(s, 0.8, 6.18, 4.05, 0.62, "The log is only read during replay, so looking at the past can never "
+         "change it. Movement is computed from route and time, so replay is exact.", size=10, color=SOFT)
 
 
-# --------------------------------------------------------------------------- 9
+def slide_demo():
+    s = content_slide("Demonstration", "The running application")
+    big = 7.9
+    picture(s, SHOTS / "07_latest_state.jpg", 0.62, 1.68, w=big)
+    caption(s, 0.62, 1.68 + big / 1.702 + 0.05, big, "08:14",
+            "Fire resolved, accident and failure still open, Engine 1 returning to base.")
+    small = [("03_units_dispatched.jpg", "08:03", "Engine 1 and Medic 1 en route"),
+             ("05_road_accident.jpg", "08:14", "Mall Road closed, details on the right")]
+    w = 3.8
+    x = 12.7 - w
+    h = w / 1.702
+    for i, (f, t, cap) in enumerate(small):
+        y = 1.68 + i * (h + 0.45)
+        picture(s, SHOTS / f, x, y, w=w)
+        caption(s, x, y + h + 0.04, w, t, cap)
+    text(s, 0.62, 6.68, 8.0, 0.3, "All screenshots are produced by DeadReckoning --capture, a scripted session in the real application.",
+         size=10, color=STEEL)
+
+
+def slide_conclusion():
+    SLIDE_NO[0] += 1
+    s = prs.slides.add_slide(BLANK)
+    background(s, GEN / "bg_section.jpg")
+    header(s, SLIDE_NO[0], "Conclusion and future work", "What we built, and where it could go")
+    footer(s, SLIDE_NO[0])
+    panel(s, 0.62, 1.75, 4.15, 3.45, CYAN, "Delivered")
+    bullets(s, 0.82, 2.28, 3.8, 2.85, [
+        "Interactive Qt Quick 3D city with selection and camera control",
+        "Three incident types with visible 3D effects",
+        "Road-network dispatch and a full unit lifecycle",
+        "Event history and replay-based reconstruction",
+        "JSON save / load, 61 passing core checks",
+        "UML class, use-case and architecture diagrams",
+    ], size=12, gap=5)
+    panel(s, 4.95, 1.75, 4.15, 3.45, ORANGE, "Future work")
+    bullets(s, 5.15, 2.28, 3.8, 2.85, [
+        "Import real building and road layers (GeoJSON / shapefile)",
+        "Fire spread to neighbouring buildings over time",
+        "Traffic-aware travel times and incident priorities",
+        "Automatic dispatch suggestions from distance and role",
+        "Side-by-side comparison of two moments in time",
+    ], size=12, gap=5, marker=ORANGE)
+    text(s, 0.62, 5.55, 8.5, 0.9, [[("Every emergency happens somewhere. ", MIST, True),
+                                   ("Understanding that place can change how we respond.", ORANGE, True)]],
+         size=18, spacing=1.1)
+    text(s, 9.6, 5.55, 3.1, 0.9, ["Thank you", "Questions?"], size=20, bold=True, align=PP_ALIGN.RIGHT, spacing=1.0)
+
+
 COVERAGE = [
     ("Course outline topic", "Where it appears in DEAD RECKONING"),
-    ("Pointers", "unique_ptr ownership, raw observer pointers from City::find(), this, dynamic_cast"),
-    ("Classes and objects", "Building, Road, Incident, SimTime, Point2D ... 30+ classes in 3 layers"),
-    ("Constructors and destructors", "protected base constructors, copy constructors, virtual ~CityEntity() with live counter"),
-    ("Composition", "City owns entities and incidents; SimulationEngine owns City, EventLogger, clock"),
-    ("Objects as arguments / returned", "newScenario(City), Investigation::reconstructAt() returns City by value"),
+    ("Pointers", "unique_ptr ownership, shared_ptr log entries, observer pointers from City::find(), dynamic_cast"),
+    ("Classes and objects", "About 40 classes across models, events, simulation, persistence and controllers"),
+    ("Constructors and destructors", "Protected base constructors, copy constructors, virtual ~CityEntity() with live counter"),
+    ("Composition / aggregation", "City owns entities and incidents; SimulationEngine owns cities and EventLogger"),
+    ("Objects as arguments / returned", "newScenario(City), Investigation::reconstructAt() returns City, route() returns Route"),
     ("const, this, static", "const getters and const City&, self-assignment check, static liveCount(), ScenarioStart"),
-    ("Operator overloading", "SimTime ++ + += < == -, Point2D + - * ==, City::operator[]"),
+    ("Operator overloading", "SimTime ++ + += - < ==, Point2D + - * ==, City::operator[], OrderedLog::operator[]"),
     ("Friend functions and classes", "friend distance() and operator<<, friend swap(), friend class ScenarioRepository"),
-    ("Inheritance", "CityEntity \u2192 Building \u2192 UtilityFacility; Event \u2192 IncidentEvent \u2192 FireEvent"),
-    ("Polymorphism, abstract classes", "pure virtual interfaces, overrides, virtual clone() (virtual constructor)"),
-    ("Function overloading", "toString(...) for 8 enums, City::find(id) / find(point), reconstructAt(index / time)"),
-    ("Templates and containers", "OrderedLog<T>, City::findAs<T>(), all<T>(), parseEnum<>(), std::vector / optional"),
-    ("Exception handling", "SimulationError \u2192 InvalidTarget / InvalidOperation / Persistence; strong guarantee"),
-    ("Event-driven programming", "Qt signals and slots, mouse events, QTimer clock"),
-    ("File handling", "JSON scenarios via QJsonDocument and QSaveFile (atomic write)"),
-    ("Multithreading", "ScenarioRepository::saveAsync() writes on a QtConcurrent worker thread"),
-    ("Namespaces", "dr, dr::ui, dr::ui::theme, anonymous namespaces for file-local helpers"),
-    ("Database handling", "Not used by agreed scope: the JSON data layer stores scenarios instead"),
+    ("Inheritance", "CityEntity \u2192 Building \u2192 UtilityFacility; Vehicle \u2192 EmergencyVehicle \u2192 FireTruck"),
+    ("Polymorphism, abstract classes", "Pure virtual interfaces, overrides, virtual clone(), template method apply()"),
+    ("Function overloading", "toString() for 8 enums, City::find(id) / find(point), reconstructAt(index / time)"),
+    ("Templates", "OrderedLog<T>, City::findAs<T>(), City::all<T>(), parseEnum<>()"),
+    ("Exception handling", "SimulationError \u2192 InvalidTarget / InvalidOperation / Persistence, shown as UI messages"),
+    ("Event-driven programming", "Qt signals and slots, Q_PROPERTY notifications, QML mouse and key handlers, QTimer"),
+    ("File handling", "JSON scenarios via QJsonDocument, QFile and QSaveFile (atomic write)"),
+    ("Multithreading", "ScenarioRepository::saveAsync() with QtConcurrent::run and QFutureWatcher"),
+    ("Namespaces", "dr, dr::ui, anonymous namespaces for file-local helpers"),
+    ("Database handling", "Not used, by agreed scope: the JSON data layer stores scenarios"),
 ]
 
 
 def slide_coverage():
-    s = new_slide("Course outline coverage", "CS-212 topics used in the project")
-    table(s, 0.6, 1.62, 12.1, COVERAGE, [3.3, 8.8], size=10, row_h=0.265)
+    SLIDE_NO[0] += 1
+    s = prs.slides.add_slide(BLANK)
+    background(s, GEN / "bg_content.jpg")
+    text(s, 0.62, 0.42, 9, 0.3, "APPENDIX  \u00B7  COURSE OUTLINE", size=11, color=CYAN, bold=True, font=MONO)
+    text(s, 0.62, 0.7, 12.1, 0.75, "CS-212 topics used in the project", size=28, bold=True)
+    line(s, 0.66, 1.43, 12.7, 1.43, DEEP, 0.75)
+    footer(s, SLIDE_NO[0])
+    rows, cols = len(COVERAGE), 2
+    row_h = 0.27
+    shape = s.shapes.add_table(rows, cols, Inches(0.62), Inches(1.6), Inches(12.08), Inches(row_h * rows))
+    tbl = shape.table
+    tbl.columns[0].width = Inches(3.3)
+    tbl.columns[1].width = Inches(8.78)
+    tbl_pr = shape._element.graphic.graphicData.tbl.tblPr
+    for attr in ("bandRow", "firstRow"):
+        tbl_pr.set(attr, "0")
+    for r, row in enumerate(COVERAGE):
+        tbl.rows[r].height = Inches(row_h)
+        for c, val in enumerate(row):
+            cell = tbl.cell(r, c)
+            cell.fill.solid()
+            cell.fill.fore_color.rgb = DEEP if r == 0 else (PANEL if r % 2 else NAVY)
+            cell.margin_left = cell.margin_right = Inches(0.08)
+            cell.margin_top = cell.margin_bottom = Inches(0.02)
+            cell.vertical_anchor = MSO_ANCHOR.MIDDLE
+            p = cell.text_frame.paragraphs[0]
+            p.text = ""
+            run = p.add_run()
+            run.text = val
+            run.font.size = Pt(10)
+            run.font.name = FONT
+            run.font.bold = r == 0 or c == 0
+            run.font.color.rgb = CYAN if r == 0 else (MIST if c == 0 else SOFT)
 
 
-# --------------------------------------------------------------------------- 10
-def slide_rules():
-    s = new_slide("Incident rules and lifecycle", "Business logic")
-    rows = [
-        ("Incident", "Valid target", "Effect on the city", "Primary unit"),
-        ("Fire", "Any building not on fire", "On Fire, integrity -15 % per severity level", "Fire Truck"),
-        ("Road accident", "A road without an accident", "Condition Accident, road blocked", "Ambulance"),
-        ("Infrastructure failure", "A utility (PWR / H2O / TEL)", "Failed, service offline in its radius", "Repair Crew"),
-    ]
-    table(s, 0.6, 1.75, 12.1, rows, [2.6, 3.2, 4.3, 2.0], size=13, row_h=0.5, mono_col=None)
-    stages = [("Initiated", RED), ("Dispatch", CYAN), ("Arrival", CYAN), ("Resolution", GREEN)]
-    x = 0.6
-    for i, (name, c) in enumerate(stages):
-        shp = rect(s, x, 4.15, 2.75, 0.75, PANEL2, c, shape=MSO_SHAPE.CHEVRON if i else MSO_SHAPE.PENTAGON)
-        text(s, x + 0.35, 4.32, 2.1, 0.45, name, size=15, bold=True, color=c, align=PP_ALIGN.CENTER)
-        x += 3.05
-    bullets(s, 0.6, 5.2, 12.1, 1.6, [
-        "Arrival is recorded automatically when the clock reaches the ETA (distance \u00F7 unit speed, straight line, no routing)",
-        "Resolution restores the target through the virtual resolveIncident(): fire \u2192 Fire Damaged, road reopened, utility back online",
-        "Rules run on a copy of the city first, so a rejected action leaves the live state and the history unchanged",
-    ], size=14, gap=5)
+def main():
+    GEN.mkdir(parents=True, exist_ok=True)
+    make_content_background(GEN / "bg_content.jpg")
+    make_section_background(GEN / "bg_section.jpg")
+    make_cover(GEN / "cover.jpg")
+
+    slide_cover()
+    slide_problem()
+    slide_gis()
+    slide_solution()
+    slide_architecture()
+    slide_oop()
+    slide_workflows()
+    slide_reconstruction()
+    slide_demo()
+    slide_conclusion()
+    slide_coverage()
+    prs.save(OUT)
+    print(f"wrote {OUT} ({len(prs.slides)} slides)")
 
 
-# --------------------------------------------------------------------------- 11
-def slide_reconstruction():
-    s = new_slide("Historical reconstruction by replay", "Investigation")
-    picture(s, SHOTS / "05_historical_reconstruction.png", 5.3, 1.7, w=7.4)
-    steps = [
-        ("1", "Keep the initial city", "stored once when the scenario starts"),
-        ("2", "Record events in order", "OrderedLog<LogEntry>, append-only"),
-        ("3", "Pick a point in time", "slider, table row or double-click"),
-        ("4", "Copy and replay", "City copy(initial); apply events 0..k"),
-        ("5", "Show the result", "orange frame and HISTORICAL badge; Esc returns"),
-    ]
-    y = 1.75
-    for n, t, d in steps:
-        rect(s, 0.6, y, 0.5, 0.5, ORANGE, shape=MSO_SHAPE.OVAL)
-        text(s, 0.6, y + 0.07, 0.5, 0.4, n, size=15, bold=True, color=NAVY, align=PP_ALIGN.CENTER)
-        text(s, 1.25, y - 0.03, 3.9, 0.35, t, size=15, bold=True)
-        text(s, 1.25, y + 0.3, 3.9, 0.35, d, size=11, color=GREY)
-        y += 0.88
-    text(s, 0.6, 6.25, 4.6, 0.6, "The log is only read during replay, so viewing the past cannot corrupt the history. "
-         "The live clock keeps running in the background.", size=11, color=GREY)
-
-
-# --------------------------------------------------------------------------- 12
-def slide_persistence():
-    s = new_slide("Data layer: JSON scenarios", "File handling and multithreading")
-    code(s, 0.6, 1.75, 6.0, 4.9, '''
-{
-  "application": "DEAD RECKONING",
-  "formatVersion": 1,
-  "clock": 490,
-  "initialCity": {
-    "entities": [
-      { "class": "Building", "id": "B-04",
-        "name": "Northgate Market",
-        "buildingType": "Commercial",
-        "condition": "Normal", "integrity": 100 },
-      { "class": "FireTruck", "id": "V-F1", ... }
-    ]
-  },
-  "events": [
-    { "seq": 1, "type": "Fire", "time": 480,
-      "target": "B-04", "incident": "INC-001",
-      "severity": 3 }, ...
-  ],
-  "currentState": { ... }
-}''', size=10)
-    card(s, 6.9, 1.75, 5.8, 2.3, "Save", [
-        "Snapshot built on the GUI thread",
-        "File written by QtConcurrent::run on a worker thread; QFutureWatcher reports back",
-        "QSaveFile commits atomically: no half-written files",
-    ], accent=GREEN, size=12)
-    card(s, 6.9, 4.25, 5.8, 2.4, "Load", [
-        "Polymorphic factories: CityEntity::fromJson(), Event::fromJson()",
-        "Events are replayed on the initial city to rebuild the current state",
-        "Any inconsistency throws PersistenceError and the engine keeps its old state",
-    ], accent=CYAN, size=12)
-
-
-# --------------------------------------------------------------------------- 13
-def slide_testing():
-    s = new_slide("Testing and error handling", "Verification")
-    card(s, 0.6, 1.75, 6.0, 4.9, "dr_core_tests  (52 checks, all passing)", [
-        "Value types: SimTime and Point2D operators",
-        "City model: counts, hit-testing, deep copy, live-object counter back to zero",
-        "Incident rules: valid and invalid targets, duplicate incidents rejected",
-        "Response: wrong unit type, early resolution, busy unit, arrival, resolution",
-        "Reconstruction: earlier state differs, history unchanged, actions blocked",
-        "Persistence: async save, load, replay, corrupt file rejected",
-        "Runs without the GUI (registered with CTest)",
-    ], accent=GREEN, size=13)
-    code(s, 6.9, 1.75, 5.8, 2.5, '''
-class SimulationError : public std::runtime_error
-class InvalidTargetError    : public SimulationError
-class InvalidOperationError : public SimulationError
-class PersistenceError      : public SimulationError
-''', size=10)
-    text(s, 6.9, 4.45, 5.8, 2.2, [
-        "Rules throw, the GUI catches in one place (MainWindow::guarded) and shows the reason, e.g. "
-        "\u201CA Repair Crew cannot respond to a fire\u201D.",
-        "",
-        "The interface also prevents most mistakes in advance: buttons stay disabled until the "
-        "selected target or unit is valid.",
-    ], size=13, color=GREY)
-
-
-# --------------------------------------------------------------------------- 14
-def slide_gallery():
-    s = new_slide("Demonstration", "Implementation screenshots")
-    big_w = 7.9
-    picture(s, SHOTS / "06_latest_state.png", 0.6, 1.65, w=big_w)
-    text(s, 0.6, 1.65 + big_w / 1.702 + 0.03, big_w, 0.3,
-         "Latest state: accident and utility failure being handled, fire resolved", size=11, color=GREY)
-    small = [("02_fire_incident.png", "Fire initiated on Northgate Market"),
-             ("03_units_dispatched.png", "Engine 1 and Medic 1 en route")]
-    w = 4.0
-    h = w / 1.702
-    for i, (f, cap) in enumerate(small):
-        y = 1.65 + i * (h + 0.4)
-        picture(s, SHOTS / f, 8.7, y, w=w)
-        text(s, 8.7, y + h + 0.03, w, 0.3, cap, size=11, color=GREY)
-
-
-# --------------------------------------------------------------------------- 15
-def slide_challenges():
-    s = new_slide("Challenges and solutions", "Reflection")
-    rows = [
-        ("Challenge", "Solution"),
-        ("Rebuilding past states without corrupting the present",
-         "Deep-copying City (virtual clone()) and replaying an append-only log"),
-        ("Keeping GUI code free of simulation rules",
-         "Panels emit requests; only SimulationEngine changes state; views get const references"),
-        ("Rejected actions leaving partial changes",
-         "Apply each event to a working copy, commit only on success (strong guarantee)"),
-        ("Saving and loading many entity and event types",
-         "Virtual toJson() plus static factory functions that rebuild the right subclass"),
-        ("Vehicle movement must replay identically",
-         "Arrivals are recorded as events; the view only interpolates positions for display"),
-        ("Avoiding artificial inheritance",
-         "Each level adds real behaviour: UtilityFacility adds failures, EmergencyVehicle adds roles"),
-    ]
-    table(s, 0.6, 1.75, 12.1, rows, [4.6, 7.5], size=14, row_h=0.68, mono_col=None)
-
-
-# --------------------------------------------------------------------------- 16
-def slide_conclusion():
-    s = new_slide("Conclusion and future work", "Summary")
-    card(s, 0.6, 1.75, 6.0, 4.9, "What we delivered", [
-        "A working Qt 6 desktop simulator of a small city",
-        "Three incident types, six emergency units, dispatch and resolution rules",
-        "Chronological history with reconstruction of any earlier state",
-        "JSON save and load with replay verification",
-        "All four OOP principles used where they carry real behaviour",
-    ], accent=GREEN, size=14)
-    card(s, 6.9, 1.75, 5.8, 4.9, "Future work", [
-        "Road-network routing so units follow streets and avoid blocked roads",
-        "Simple spread rules (fire to neighbours, outages to buildings in radius)",
-        "Editable city layouts loaded from file",
-        "Playback mode that animates the timeline",
-        "More unit types such as police and tow trucks",
-    ], accent=CYAN, size=14)
-
-
-# --------------------------------------------------------------------------- 17
-def slide_thanks():
-    s = new_slide("Thank you", "Questions and viva")
-    text(s, 0.6, 2.2, 12, 1.0, "Questions?", size=48, bold=True)
-    text(s, 0.6, 3.4, 12, 2.0, [
-        [("Live demo: ", ORANGE, True), ("start a fire, dispatch a unit, resolve, then reconstruct an earlier state.", GREY, False)],
-        [("Build: ", ORANGE, True), ("cmake -S . -B build -DCMAKE_PREFIX_PATH=<Qt6>  &&  cmake --build build", GREY, False)],
-        [("Source: ", ORANGE, True), ("github.com/Muhaddis-igis/dead-reckoning", GREY, False)],
-    ], size=16, spacing=1.5)
-
-
-for build in (slide_title, slide_problem, slide_workflow, slide_interface, slide_architecture,
-              slide_hierarchy, slide_principles, slide_polymorphism, slide_coverage, slide_rules,
-              slide_reconstruction, slide_persistence, slide_testing, slide_gallery,
-              slide_challenges, slide_conclusion, slide_thanks):
-    build()
-
-prs.save(OUT)
-print(f"wrote {OUT} ({len(prs.slides)} slides)")
+if __name__ == "__main__":
+    main()

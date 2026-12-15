@@ -1,14 +1,15 @@
 // Basic functional checks of the simulation core, run without the GUI.
 // Build target: dr_core_tests  (also registered with CTest).
 
-#include "core/Building.h"
-#include "core/City.h"
-#include "core/EmergencyVehicle.h"
-#include "core/Exceptions.h"
-#include "core/Road.h"
-#include "core/SimulationEngine.h"
-#include "core/UtilityFacility.h"
-#include "data/ScenarioRepository.h"
+#include "models/Building.h"
+#include "models/City.h"
+#include "models/EmergencyVehicle.h"
+#include "models/Exceptions.h"
+#include "models/Road.h"
+#include "models/RoadNetwork.h"
+#include "simulation/SimulationEngine.h"
+#include "models/UtilityFacility.h"
+#include "persistence/ScenarioRepository.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -118,16 +119,18 @@ static void testResponseAndReconstruction()
     CHECK(!candidates.empty() && candidates.front()->roleFor(EventType::Fire) == ResponseRole::Primary);
 
     engine.dispatch(QStringLiteral("V-F1"), fire);
-    CHECK(engine.currentCity().findAs<Vehicle>(QStringLiteral("V-F1"))->status() == VehicleStatus::Dispatched);
+    const Vehicle* truck = engine.currentCity().findAs<Vehicle>(QStringLiteral("V-F1"));
+    CHECK(truck->status() == VehicleStatus::Responding);
+    CHECK(truck->route().size() >= 3); // follows the streets, not a straight line
     CHECK(throws<InvalidOperationError>([&] { engine.dispatch(QStringLiteral("V-F1"), fire); }));
 
     engine.advanceClock(30); // long enough for the truck to arrive
-    CHECK(engine.currentCity().findAs<Vehicle>(QStringLiteral("V-F1"))->status() == VehicleStatus::OnScene);
+    CHECK(engine.currentCity().findAs<Vehicle>(QStringLiteral("V-F1"))->status() == VehicleStatus::AtScene);
     CHECK(engine.log().event(2).type() == EventType::Arrival);
 
     engine.resolve(fire);
     CHECK(conditionOf(engine.currentCity(), "B-04") == Condition::FireDamaged);
-    CHECK(engine.currentCity().findAs<Vehicle>(QStringLiteral("V-F1"))->isAvailable());
+    CHECK(engine.currentCity().findAs<Vehicle>(QStringLiteral("V-F1"))->status() == VehicleStatus::Returning);
     CHECK(engine.log().size() == 4);
 
     // Reconstruct after the first event: the building is burning again there.
@@ -140,11 +143,44 @@ static void testResponseAndReconstruction()
         [&] { engine.initiateIncident(EventType::Fire, QStringLiteral("B-02")); }));
 
     engine.reconstructAt(1); // after dispatch: truck en route
-    CHECK(engine.displayedCity().findAs<Vehicle>(QStringLiteral("V-F1"))->status() == VehicleStatus::Dispatched);
+    CHECK(engine.displayedCity().findAs<Vehicle>(QStringLiteral("V-F1"))->status() == VehicleStatus::Responding);
+
+    // Replaying the same history twice gives identical state (determinism).
+    const QJsonObject replayA = engine.displayedCity().toJson();
+    engine.reconstructAt(1);
+    CHECK(engine.displayedCity().toJson() == replayA);
 
     engine.returnToLatest();
     CHECK(!engine.isHistorical());
     CHECK(conditionOf(engine.displayedCity(), "B-04") == Condition::FireDamaged);
+
+    engine.advanceClock(30); // drive back to the station
+    CHECK(engine.currentCity().findAs<Vehicle>(QStringLiteral("V-F1"))->isAvailable());
+    CHECK(engine.log().event(engine.log().size() - 1).type() == EventType::Return);
+}
+
+static void testRoadNetwork()
+{
+    std::puts("road network");
+    City city = City::createDefault();
+    const RoadNetwork net(city);
+    CHECK(net.intersectionCount() == 12);
+    const Route r = net.route(Point2D(150, 268), Point2D(1150, 650));
+    bool onRoads = true;
+    for (std::size_t i = 1; i < r.size(); ++i) { // every point after the start lies on a road
+        bool hit = false;
+        for (const Road* road : city.all<Road>())
+            hit = hit || distanceToSegment(r[i], road->start(), road->end()) < 1.0;
+        onRoads = onRoads && hit;
+    }
+    CHECK(onRoads);
+    CHECK(net.connectedRoads(QStringLiteral("R-05")).size() == 6);
+
+    // Infrastructure failure on a road section closes it.
+    SimulationEngine engine;
+    engine.initiateIncident(EventType::InfrastructureFailure, QStringLiteral("R-08"));
+    CHECK(conditionOf(engine.currentCity(), "R-08") == Condition::Damaged);
+    CHECK(engine.currentCity().findAs<Road>(QStringLiteral("R-08"))->isBlocked());
 }
 
 static void testPersistence()
@@ -188,6 +224,7 @@ int main(int argc, char** argv)
     testCityModel();
     testIncidentRules();
     testResponseAndReconstruction();
+    testRoadNetwork();
     testPersistence();
     std::printf("\n%d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

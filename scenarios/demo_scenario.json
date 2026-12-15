@@ -1,7 +1,7 @@
 {
     "application": "DEAD RECKONING",
-    "clock": 490,
-    "clockText": "Day 1, 08:10",
+    "clock": 494,
+    "clockText": "Day 1, 08:14",
     "currentState": {
         "entities": [
             {
@@ -588,24 +588,40 @@
             {
                 "base": "B-01",
                 "class": "FireTruck",
-                "dispatchedAt": 481,
-                "eta": 485,
+                "departedAt": 492,
+                "eta": 501,
                 "homeX": 150,
                 "homeY": 268,
                 "id": "V-F1",
-                "incident": "",
+                "incident": "INC-001",
                 "kind": "Vehicle",
                 "name": "Engine 1",
-                "status": "Available",
-                "targetX": 150,
-                "targetY": 268,
-                "x": 150,
-                "y": 268
+                "route": [
+                    [
+                        345,
+                        440
+                    ],
+                    [
+                        80,
+                        440
+                    ],
+                    [
+                        80,
+                        268
+                    ],
+                    [
+                        150,
+                        268
+                    ]
+                ],
+                "status": "Returning",
+                "x": 345,
+                "y": 440
             },
             {
                 "base": "B-01",
                 "class": "FireTruck",
-                "dispatchedAt": 0,
+                "departedAt": 0,
                 "eta": 0,
                 "homeX": 210,
                 "homeY": 268,
@@ -613,67 +629,123 @@
                 "incident": "",
                 "kind": "Vehicle",
                 "name": "Engine 2",
+                "route": [
+                ],
                 "status": "Available",
-                "targetX": 210,
-                "targetY": 268,
                 "x": 210,
                 "y": 268
             },
             {
                 "base": "B-05",
                 "class": "Ambulance",
-                "dispatchedAt": 481,
-                "eta": 484,
+                "departedAt": 492,
+                "eta": 496,
                 "homeX": 530,
                 "homeY": 300,
                 "id": "V-A1",
-                "incident": "",
+                "incident": "INC-001",
                 "kind": "Vehicle",
                 "name": "Medic 1",
-                "status": "Available",
-                "targetX": 530,
-                "targetY": 300,
-                "x": 530,
-                "y": 300
+                "route": [
+                    [
+                        375,
+                        440
+                    ],
+                    [
+                        460,
+                        440
+                    ],
+                    [
+                        460,
+                        300
+                    ],
+                    [
+                        530,
+                        300
+                    ]
+                ],
+                "status": "Returning",
+                "x": 375,
+                "y": 440
             },
             {
                 "base": "B-05",
                 "class": "Ambulance",
-                "dispatchedAt": 484,
-                "eta": 489,
+                "departedAt": 484,
+                "eta": 490,
                 "homeX": 590,
                 "homeY": 300,
                 "id": "V-A2",
                 "incident": "INC-002",
                 "kind": "Vehicle",
                 "name": "Medic 2",
-                "status": "On Scene",
-                "targetX": 434,
-                "targetY": 630,
-                "x": 434,
-                "y": 630
+                "route": [
+                    [
+                        590,
+                        300
+                    ],
+                    [
+                        460,
+                        300
+                    ],
+                    [
+                        460,
+                        440
+                    ],
+                    [
+                        460,
+                        600
+                    ]
+                ],
+                "status": "At Scene",
+                "x": 460,
+                "y": 600
             },
             {
                 "base": "B-14",
                 "class": "RepairCrew",
-                "dispatchedAt": 484,
-                "eta": 494,
+                "departedAt": 484,
+                "eta": 504,
                 "homeX": 560,
                 "homeY": 604,
                 "id": "V-R1",
                 "incident": "INC-003",
                 "kind": "Vehicle",
                 "name": "Utility Crew 1",
-                "status": "Dispatched",
-                "targetX": 944,
-                "targetY": 238,
+                "route": [
+                    [
+                        560,
+                        604
+                    ],
+                    [
+                        460,
+                        604
+                    ],
+                    [
+                        460,
+                        440
+                    ],
+                    [
+                        460,
+                        120
+                    ],
+                    [
+                        860,
+                        120
+                    ],
+                    [
+                        970,
+                        120
+                    ]
+                ],
+                "status": "Responding",
                 "x": 560,
                 "y": 604
             },
             {
                 "base": "B-14",
                 "class": "RepairCrew",
-                "dispatchedAt": 0,
+                "departedAt": 0,
                 "eta": 0,
                 "homeX": 620,
                 "homeY": 604,
@@ -681,9 +753,9 @@
                 "incident": "",
                 "kind": "Vehicle",
                 "name": "Utility Crew 2",
+                "route": [
+                ],
                 "status": "Available",
-                "targetX": 620,
-                "targetY": 604,
                 "x": 620,
                 "y": 604
             }
@@ -691,7 +763,7 @@
         "incidents": [
             {
                 "id": "INC-001",
-                "resolvedAt": 488,
+                "resolvedAt": 492,
                 "responders": [
                     "V-F1",
                     "V-A1"
@@ -740,7 +812,7 @@
             "type": "Fire"
         },
         {
-            "description": "Engine 1 dispatched to INC-001 (Northgate Market), ETA 08:05",
+            "description": "Engine 1 dispatched to INC-001 (Northgate Market), ETA 08:10",
             "incident": "INC-001",
             "seq": 2,
             "time": 481,
@@ -748,7 +820,7 @@
             "vehicle": "V-F1"
         },
         {
-            "description": "Medic 1 dispatched to INC-001 (Northgate Market), ETA 08:04",
+            "description": "Medic 1 dispatched to INC-001 (Northgate Market), ETA 08:05",
             "incident": "INC-001",
             "seq": 3,
             "time": 481,
@@ -765,61 +837,61 @@
             "type": "Road Accident"
         },
         {
-            "description": "Medic 1 arrived on scene of INC-001",
-            "incident": "INC-001",
-            "seq": 5,
-            "time": 484,
-            "type": "Arrival",
-            "vehicle": "V-A1"
-        },
-        {
             "description": "INC-003: major infrastructure failure at North Power Substation",
             "incident": "INC-003",
-            "seq": 6,
+            "seq": 5,
             "severity": 2,
             "target": "U-01",
             "time": 484,
             "type": "Infrastructure Failure"
         },
         {
-            "description": "Utility Crew 1 dispatched to INC-003 (North Power Substation), ETA 08:14",
+            "description": "Utility Crew 1 dispatched to INC-003 (North Power Substation), ETA 08:24",
             "incident": "INC-003",
-            "seq": 7,
+            "seq": 6,
             "time": 484,
             "type": "Dispatch",
             "vehicle": "V-R1"
         },
         {
-            "description": "Medic 2 dispatched to INC-002 (Mall Road (South)), ETA 08:09",
+            "description": "Medic 2 dispatched to INC-002 (Mall Road (South)), ETA 08:10",
             "incident": "INC-002",
-            "seq": 8,
+            "seq": 7,
             "time": 484,
             "type": "Dispatch",
             "vehicle": "V-A2"
         },
         {
+            "description": "Medic 1 arrived on scene of INC-001",
+            "incident": "INC-001",
+            "seq": 8,
+            "time": 485,
+            "type": "Arrival",
+            "vehicle": "V-A1"
+        },
+        {
             "description": "Engine 1 arrived on scene of INC-001",
             "incident": "INC-001",
             "seq": 9,
-            "time": 485,
+            "time": 490,
             "type": "Arrival",
             "vehicle": "V-F1"
         },
         {
-            "description": "INC-001 resolved at Northgate Market - now fire damaged",
-            "incident": "INC-001",
-            "seq": 10,
-            "target": "B-04",
-            "time": 488,
-            "type": "Resolution"
-        },
-        {
             "description": "Medic 2 arrived on scene of INC-002",
             "incident": "INC-002",
-            "seq": 11,
-            "time": 489,
+            "seq": 10,
+            "time": 490,
             "type": "Arrival",
             "vehicle": "V-A2"
+        },
+        {
+            "description": "INC-001 resolved at Northgate Market - now fire damaged",
+            "incident": "INC-001",
+            "seq": 11,
+            "target": "B-04",
+            "time": 492,
+            "type": "Resolution"
         }
     ],
     "formatVersion": 1,
@@ -1409,7 +1481,7 @@
             {
                 "base": "B-01",
                 "class": "FireTruck",
-                "dispatchedAt": 0,
+                "departedAt": 0,
                 "eta": 0,
                 "homeX": 150,
                 "homeY": 268,
@@ -1417,16 +1489,16 @@
                 "incident": "",
                 "kind": "Vehicle",
                 "name": "Engine 1",
+                "route": [
+                ],
                 "status": "Available",
-                "targetX": 150,
-                "targetY": 268,
                 "x": 150,
                 "y": 268
             },
             {
                 "base": "B-01",
                 "class": "FireTruck",
-                "dispatchedAt": 0,
+                "departedAt": 0,
                 "eta": 0,
                 "homeX": 210,
                 "homeY": 268,
@@ -1434,16 +1506,16 @@
                 "incident": "",
                 "kind": "Vehicle",
                 "name": "Engine 2",
+                "route": [
+                ],
                 "status": "Available",
-                "targetX": 210,
-                "targetY": 268,
                 "x": 210,
                 "y": 268
             },
             {
                 "base": "B-05",
                 "class": "Ambulance",
-                "dispatchedAt": 0,
+                "departedAt": 0,
                 "eta": 0,
                 "homeX": 530,
                 "homeY": 300,
@@ -1451,16 +1523,16 @@
                 "incident": "",
                 "kind": "Vehicle",
                 "name": "Medic 1",
+                "route": [
+                ],
                 "status": "Available",
-                "targetX": 530,
-                "targetY": 300,
                 "x": 530,
                 "y": 300
             },
             {
                 "base": "B-05",
                 "class": "Ambulance",
-                "dispatchedAt": 0,
+                "departedAt": 0,
                 "eta": 0,
                 "homeX": 590,
                 "homeY": 300,
@@ -1468,16 +1540,16 @@
                 "incident": "",
                 "kind": "Vehicle",
                 "name": "Medic 2",
+                "route": [
+                ],
                 "status": "Available",
-                "targetX": 590,
-                "targetY": 300,
                 "x": 590,
                 "y": 300
             },
             {
                 "base": "B-14",
                 "class": "RepairCrew",
-                "dispatchedAt": 0,
+                "departedAt": 0,
                 "eta": 0,
                 "homeX": 560,
                 "homeY": 604,
@@ -1485,16 +1557,16 @@
                 "incident": "",
                 "kind": "Vehicle",
                 "name": "Utility Crew 1",
+                "route": [
+                ],
                 "status": "Available",
-                "targetX": 560,
-                "targetY": 604,
                 "x": 560,
                 "y": 604
             },
             {
                 "base": "B-14",
                 "class": "RepairCrew",
-                "dispatchedAt": 0,
+                "departedAt": 0,
                 "eta": 0,
                 "homeX": 620,
                 "homeY": 604,
@@ -1502,9 +1574,9 @@
                 "incident": "",
                 "kind": "Vehicle",
                 "name": "Utility Crew 2",
+                "route": [
+                ],
                 "status": "Available",
-                "targetX": 620,
-                "targetY": 604,
                 "x": 620,
                 "y": 604
             }
@@ -1513,5 +1585,5 @@
         ],
         "name": "Dead Reckoning - Sector 7"
     },
-    "savedAt": "2026-12-14T23:17:54"
+    "savedAt": "2026-12-15T01:06:08"
 }
