@@ -1,20 +1,24 @@
 #pragma once
 // A building on a city block. Fire incidents target buildings.
+// Built-in buildings are rectangles; imported buildings keep their mapped
+// polygon outline (the rectangle is then its bounding box).
 
 #include "models/CityEntity.h"
+#include "models/Shapes.h"
 
 namespace dr {
 
 class Building : public CityEntity {
 public:
     Building(QString id, QString name, BuildingType type, const Rect2D& footprint, int floors = 2);
+    Building(QString id, QString name, BuildingType type, Ring outline, int floors = 2);
 
     // --- CityEntity interface (overridden behaviour) --------------------
     EntityKind kind() const override { return EntityKind::Building; }
     QString typeLabel() const override { return toString(m_type); }
     Condition condition() const override { return m_condition; }
     QString statusSummary() const override;
-    bool contains(const Point2D& p) const override { return m_footprint.contains(p); }
+    bool contains(const Point2D& p) const override;
     std::unique_ptr<CityEntity> clone() const override;
     bool acceptsIncident(EventType t) const override;
     void resolveIncident(EventType t) override; // fire put out -> fire damaged
@@ -24,7 +28,9 @@ public:
 
     // --- building-specific operations ------------------------------------
     BuildingType buildingType() const { return m_type; }
-    const Rect2D& footprint() const { return m_footprint; }
+    const Rect2D& footprint() const { return m_footprint; } // bounding box for outlines
+    const Ring& outline() const { return m_outline; }       // empty for rectangles
+    bool hasOutline() const { return !m_outline.empty(); }
     int floors() const { return m_floors; }
     int integrity() const { return m_integrity; } // 0..100 %
 
@@ -36,9 +42,11 @@ protected:
     void setCondition(Condition c) { m_condition = c; }
     void restoreState(Condition c, int integrity);
     void writeBuildingFields(QJsonObject& o) const;
+    static Ring readOutline(const QJsonObject& o); // empty when the JSON has none
 
 private:
     BuildingType m_type;
+    Ring m_outline;
     Rect2D m_footprint;
     int m_floors;
     Condition m_condition = Condition::Normal;

@@ -19,7 +19,7 @@ CityEntity::CityEntity(QString id, QString name, Point2D position)
 }
 
 CityEntity::CityEntity(const CityEntity& other)
-    : m_id(other.m_id), m_name(other.m_name), m_position(other.m_position)
+    : m_id(other.m_id), m_name(other.m_name), m_position(other.m_position), m_source(other.m_source)
 {
     ++s_liveCount;
 }
@@ -30,6 +30,7 @@ CityEntity& CityEntity::operator=(const CityEntity& other)
         m_id = other.m_id;
         m_name = other.m_name;
         m_position = other.m_position;
+        m_source = other.m_source;
     }
     return *this;
 }
@@ -54,10 +55,19 @@ QJsonObject CityEntity::toJson() const
     o[QStringLiteral("name")] = m_name;
     o[QStringLiteral("x")] = m_position.x();
     o[QStringLiteral("y")] = m_position.y();
+    if (!m_source.isEmpty())
+        o[QStringLiteral("source")] = m_source;
     return o;
 }
 
 std::unique_ptr<CityEntity> CityEntity::fromJson(const QJsonObject& obj)
+{
+    std::unique_ptr<CityEntity> e = create(obj);
+    e->m_source = obj.value(QStringLiteral("source")).toString();
+    return e;
+}
+
+std::unique_ptr<CityEntity> CityEntity::create(const QJsonObject& obj)
 {
     const QString cls = obj.value(QStringLiteral("class")).toString();
     if (cls == QLatin1String("Building"))

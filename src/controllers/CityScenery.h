@@ -15,6 +15,9 @@ namespace dr::ui {
 class CityScenery {
 public:
     static CityScenery build(const City& city);
+    // Imported maps: no street grid, so only lights and trees along the roads
+    // and a ground plate for the mapped area.
+    static CityScenery buildImported(const City& city);
 
     QVariantList sidewalks;     // {x, z, w, d}
     QVariantList intersections; // {x, z, size}
@@ -25,6 +28,8 @@ public:
     QVariantList benches;       // {x, z, angle}
     QVariantList parkedCars;    // {x, z, angle, color}
     QVariantMap water;          // {x, z, w, d}
+    QVariantMap ground;         // {w, d}: dark ground plane, centred on the origin
+    QVariantMap land;           // {x, z, w, d}: mapped area of an imported city
 };
 
 } // namespace dr::ui

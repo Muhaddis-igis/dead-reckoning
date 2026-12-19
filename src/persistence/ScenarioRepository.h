@@ -20,7 +20,8 @@ struct SaveResult {
 
 class ScenarioRepository {
 public:
-    static constexpr int FormatVersion = 1;
+    // 2: road paths, building outlines, map frame (format 1 files still load).
+    static constexpr int FormatVersion = 2;
 
     // Build the JSON document for the engine's scenario (call on the GUI thread).
     static QJsonDocument toDocument(const SimulationEngine& engine);

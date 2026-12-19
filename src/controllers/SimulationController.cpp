@@ -20,10 +20,11 @@ const QStringList kBuildingRoles = {
     QStringLiteral("cz"), QStringLiteral("width"), QStringLiteral("depth"), QStringLiteral("height"),
     QStringLiteral("floors"), QStringLiteral("condition"), QStringLiteral("integrity"), QStringLiteral("isUtility"),
     QStringLiteral("service"), QStringLiteral("serviceOnline"), QStringLiteral("serviceRadius"),
-    QStringLiteral("incidentType"), QStringLiteral("severity"), QStringLiteral("variant")};
+    QStringLiteral("incidentType"), QStringLiteral("severity"), QStringLiteral("variant"), QStringLiteral("outline"),
+    QStringLiteral("inner"), QStringLiteral("boxX"), QStringLiteral("boxZ")};
 const QStringList kRoadRoles = {
-    QStringLiteral("entityId"), QStringLiteral("name"), QStringLiteral("cx"), QStringLiteral("cz"),
-    QStringLiteral("length"), QStringLiteral("width"), QStringLiteral("angle"), QStringLiteral("lanes"),
+    QStringLiteral("entityId"), QStringLiteral("name"), QStringLiteral("path"), QStringLiteral("mid"),
+    QStringLiteral("startCap"), QStringLiteral("endCap"), QStringLiteral("length"), QStringLiteral("width"), QStringLiteral("lanes"),
     QStringLiteral("condition"), QStringLiteral("blocked"), QStringLiteral("incidentType")};
 const QStringList kVehicleRoles = {
     QStringLiteral("entityId"), QStringLiteral("name"), QStringLiteral("vehicleClass"), QStringLiteral("typeLabel"),
@@ -33,7 +34,7 @@ const QStringList kIncidentRoles = {
     QStringLiteral("entityId"), QStringLiteral("type"), QStringLiteral("typeLabel"), QStringLiteral("targetId"),
     QStringLiteral("targetName"), QStringLiteral("targetKind"), QStringLiteral("severity"),
     QStringLiteral("severityLabel"), QStringLiteral("status"), QStringLiteral("responders"),
-    QStringLiteral("started"), QStringLiteral("x"), QStringLiteral("z")};
+    QStringLiteral("started"), QStringLiteral("x"), QStringLiteral("z"), QStringLiteral("markerY")};
 const QStringList kEventRoles = {
     QStringLiteral("seq"), QStringLiteral("eventIndex"), QStringLiteral("time"), QStringLiteral("type"),
     QStringLiteral("typeLabel"), QStringLiteral("targetId"), QStringLiteral("targetName"),
@@ -51,6 +52,7 @@ EventType incidentTypeFromIndex(int i)
 
 SimulationController::SimulationController(QObject* parent)
     : QObject(parent),
+      m_mapImport(*this),
       m_buildings(kBuildingRoles, QStringLiteral("entityId")),
       m_roads(kRoadRoles, QStringLiteral("entityId")),
       m_vehicles(kVehicleRoles, QStringLiteral("entityId")),
@@ -147,6 +149,7 @@ void SimulationController::rebuildScenery()
         {QStringLiteral("trees"), s.trees},           {QStringLiteral("parks"), s.parks},
         {QStringLiteral("benches"), s.benches},       {QStringLiteral("parkedCars"), s.parkedCars},
         {QStringLiteral("water"), s.water},
+        {QStringLiteral("ground"), s.ground},       {QStringLiteral("land"), s.land},
     };
     emit sceneryChanged();
 }
@@ -297,6 +300,32 @@ void SimulationController::newScenario()
     rebuildScenery();
     refreshCity();
     emit scenarioChanged();
+}
+
+QVariantMap SimulationController::world() const
+{
+    const City& city = m_engine.initialCity();
+    const Rect2D& b = city.bounds();
+    return {{QStringLiteral("cx"), EntityPresenter::sceneX(b.center().x())},
+            {QStringLiteral("cz"), EntityPresenter::sceneZ(b.center().y())},
+            {QStringLiteral("width"), b.width()},
+            {QStringLiteral("height"), b.height()},
+            {QStringLiteral("imported"), city.isImported()},
+            {QStringLiteral("name"), city.name()},
+            {QStringLiteral("crs"), city.frame().crsName()},
+            {QStringLiteral("reference"), city.frame().describeReference()}};
+}
+
+void SimulationController::loadImportedCity(City city, const QString& sourceFile)
+{
+    m_engine.newScenario(std::move(city));
+    m_filePath.clear();
+    m_dirty = true; // not saved as a scenario yet
+    m_selectedId.clear();
+    rebuildScenery();
+    refreshCity();
+    emit scenarioChanged();
+    emit notice(tr("Custom map loaded from %1").arg(sourceFile));
 }
 
 void SimulationController::saveScenario(const QUrl& file)

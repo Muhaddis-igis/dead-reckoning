@@ -24,6 +24,16 @@ Node {
     property int severity: 0
     property int variant: 0
     property bool selected: false
+    // Imported buildings: footprint polygon (x0, z0, x1, z1, ... around the node),
+    // the size of a square that fits inside it, and the bounding-box centre offset.
+    property var outline: []
+    property real inner: Math.min(w, d)
+    property real boxX: 0
+    property real boxZ: 0
+    readonly property bool shaped: outline.length >= 6
+    // Room for roof equipment and flames: the whole roof, or the square inside a polygon.
+    readonly property real dw: shaped ? inner : w
+    readonly property real dd: shaped ? inner : d
 
     readonly property bool burning: condition === "On Fire"
     readonly property bool charred: condition === "Fire Damaged"
@@ -64,6 +74,7 @@ Node {
 
     // --- main body -------------------------------------------------------------
     Model {
+        visible: !b.shaped
         source: "#Cube"
         pickable: true
         y: b.h / 2
@@ -96,8 +107,47 @@ Node {
         }
     }
 
+    // --- polygon footprint (imported maps): walls and roof in one mesh --------
+    Model {
+        visible: b.shaped
+        pickable: true
+        geometry: FootprintGeometry { outline: b.outline; height: b.h; wallTile: b.tileW }
+        materials: [
+            PrincipledMaterial {
+                baseColor: b.burning ? Qt.tint(b.tint, Qt.rgba(0.9, 0.25, 0.08, 0.55)) : b.tint
+                baseColorMap: Texture {
+                    source: Theme.texture("facade_" + b.facade + ".png")
+                    tilingModeHorizontal: Texture.Repeat
+                    tilingModeVertical: Texture.Repeat
+                    generateMipmaps: true
+                    mipFilter: Texture.Linear
+                }
+                emissiveMap: Texture {
+                    source: Theme.texture("facade_" + b.facade + "_glow.png")
+                    tilingModeHorizontal: Texture.Repeat
+                    tilingModeVertical: Texture.Repeat
+                }
+                emissiveFactor: b.burning ? Qt.vector3d(1.6 + 1.4 * b.flicker, 0.55 + 0.4 * b.flicker, 0.12)
+                              : (b.charred || b.failed) ? Qt.vector3d(0.02, 0.02, 0.02)
+                              : Qt.vector3d(0.85, 0.85, 0.85)
+                roughness: b.buildingType === "Office" ? 0.35 : 0.8
+                metalness: b.buildingType === "Office" ? 0.25 : 0.0
+            },
+            PrincipledMaterial {
+                baseColor: b.charred ? "#2a2624" : (b.buildingType === "Hospital" ? "#dfe4ea" : "#7c8592")
+                baseColorMap: Texture {
+                    source: Theme.texture("roof.png")
+                    tilingModeHorizontal: Texture.Repeat
+                    tilingModeVertical: Texture.Repeat
+                }
+                roughness: 0.95
+            }
+        ]
+    }
+
     // --- roof slab with a slight overhang (reads as a parapet) -----------------
     Model {
+        visible: !b.shaped
         source: "#Cube"
         pickable: true
         y: b.h + 1.5
@@ -136,7 +186,7 @@ Node {
 
     // Air-conditioning units on most roofs.
     Repeater3D {
-        model: b.isUtility ? 0 : 2 + b.variant % 2
+        model: b.isUtility || b.shaped ? 0 : 2 + b.variant % 2
         delegate: Box {
             required property int index
             sx: 10; sy: 6; sz: 8
@@ -149,7 +199,7 @@ Node {
 
     // Residential: rooftop water tank.
     Model {
-        visible: b.buildingType === "Residential"
+        visible: b.buildingType === "Residential" && !b.shaped
         source: "#Cylinder"
         pickable: true
         x: b.w * 0.25; z: -b.d * 0.18; y: b.h + 10
@@ -159,7 +209,7 @@ Node {
 
     // Tall offices: antenna with a blinking aviation light.
     Node {
-        visible: b.buildingType === "Office" && b.h > 70
+        visible: b.buildingType === "Office" && b.h > 70 && !b.shaped
         x: -b.w * 0.15; z: b.d * 0.1; y: b.h
         Model {
             source: "#Cylinder"; pickable: true
@@ -195,6 +245,7 @@ Node {
         Box { sx: 14; sy: 1; sz: 46; color: "#e11d2a"; emissive: 0.4 }
         Model {
             source: "#Cylinder"; pickable: true
+            visible: !b.shaped
             x: b.w * 0.3
             scale: Qt.vector3d(0.42, 0.01, 0.42)
             materials: PrincipledMaterial { baseColor: "#39414d"; roughness: 0.9 }
@@ -203,7 +254,7 @@ Node {
 
     // Fire station: three garage bays on the street side and a red band.
     Repeater3D {
-        model: b.buildingType === "FireStation" ? 3 : 0
+        model: b.buildingType === "FireStation" && !b.shaped ? 3 : 0
         delegate: Box {
             required property int index
             sx: 26; sy: 18; sz: 2
@@ -217,7 +268,7 @@ Node {
 
     // Commercial: glowing shop fronts along the long sides.
     Repeater3D {
-        model: b.buildingType === "Commercial" ? 2 : 0
+        model: b.buildingType === "Commercial" && !b.shaped ? 2 : 0
         delegate: Box {
             required property int index
             sx: b.w - 10; sy: 7; sz: 1.5
@@ -237,7 +288,7 @@ Node {
             model: b.service === "Power" ? 3 : 0
             delegate: Node {
                 required property int index
-                x: -b.w * 0.3 + index * b.w * 0.3
+                x: -b.dw * 0.3 + index * b.dw * 0.3
                 Box { sx: 22; sy: 14; sz: 18; y: 7; color: "#6f7782" }
                 Model {
                     source: "#Cylinder"; pickable: true
@@ -252,7 +303,7 @@ Node {
             delegate: Model {
                 required property int index
                 source: "#Cylinder"; pickable: true
-                x: (index === 0 ? -1 : 1) * b.w * 0.22
+                x: (index === 0 ? -1 : 1) * b.dw * 0.22
                 y: 14
                 scale: Qt.vector3d(0.34, 0.28, 0.34)
                 materials: PrincipledMaterial { baseColor: "#8ba3b8"; metalness: 0.4; roughness: 0.45 }
@@ -277,11 +328,11 @@ Node {
                 materials: PrincipledMaterial { baseColor: "#e8edf2" }
             }
         }
-        // Yellow safety band round the roof edge.
-        Box { sx: b.w - 2; sy: 2; sz: 2; y: -0.5; z: (b.d - 2) / 2; color: "#f2c230"; emissive: 0.25 }
-        Box { sx: b.w - 2; sy: 2; sz: 2; y: -0.5; z: -(b.d - 2) / 2; color: "#f2c230"; emissive: 0.25 }
-        Box { sx: 2; sy: 2; sz: b.d - 2; y: -0.5; x: (b.w - 2) / 2; color: "#f2c230"; emissive: 0.25 }
-        Box { sx: 2; sy: 2; sz: b.d - 2; y: -0.5; x: -(b.w - 2) / 2; color: "#f2c230"; emissive: 0.25 }
+        // Yellow safety band round the roof edge (rectangular roofs only).
+        Box { visible: !b.shaped; sx: b.w - 2; sy: 2; sz: 2; y: -0.5; z: (b.d - 2) / 2; color: "#f2c230"; emissive: 0.25 }
+        Box { visible: !b.shaped; sx: b.w - 2; sy: 2; sz: 2; y: -0.5; z: -(b.d - 2) / 2; color: "#f2c230"; emissive: 0.25 }
+        Box { visible: !b.shaped; sx: 2; sy: 2; sz: b.d - 2; y: -0.5; x: (b.w - 2) / 2; color: "#f2c230"; emissive: 0.25 }
+        Box { visible: !b.shaped; sx: 2; sy: 2; sz: b.d - 2; y: -0.5; x: -(b.w - 2) / 2; color: "#f2c230"; emissive: 0.25 }
     }
 
     // --- incident effects bound to the model state ------------------------------
@@ -290,8 +341,8 @@ Node {
         smokeOnly: b.charred
         visible: b.burning || b.charred
         y: b.h + 3
-        width: b.w - 10
-        depth: b.d - 10
+        width: b.shaped ? Math.max(8, b.inner - 4) : b.w - 10
+        depth: b.shaped ? Math.max(8, b.inner - 4) : b.d - 10
         severity: Math.max(1, b.severity)
     }
 
@@ -306,6 +357,8 @@ Node {
 
     SelectionMarker {
         visible: b.selected
+        x: b.boxX
+        z: b.boxZ
         sizeX: b.w
         sizeZ: b.d
         height: b.h + 6

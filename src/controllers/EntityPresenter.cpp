@@ -5,9 +5,11 @@
 #include "models/EmergencyVehicle.h"
 #include "models/Road.h"
 #include "models/RoadNetwork.h"
+#include "models/Shapes.h"
 #include "models/UtilityFacility.h"
 #include "simulation/EventLogger.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace dr::ui {
@@ -61,14 +63,29 @@ QVariantMap EntityPresenter::buildingRow(const Building& b, const City& city)
     const auto* u = dynamic_cast<const UtilityFacility*>(&b);
     const Incident* inc = city.openIncidentOn(b.id());
     const Rect2D& f = b.footprint();
+    // Rectangles are placed at their centre; outlines at their interior point
+    // (the centre of an L-shaped footprint can be outside the building).
+    const Point2D origin = b.hasOutline() ? b.position() : f.center();
+    QVariantList outline;
+    double inner = std::min(f.width(), f.height());
+    if (b.hasOutline()) {
+        for (const Point2D& p : b.outline())
+            outline << (p.x() - origin.x()) << (p.y() - origin.y());
+        // Square around the origin that fits inside the outline (for roof details and flames).
+        inner = std::max(6.0, distanceToRing(origin, b.outline()) * 1.41);
+    }
     return {
         {QStringLiteral("entityId"), b.id()},
         {QStringLiteral("name"), b.name()},
         {QStringLiteral("buildingType"), toString(b.buildingType())},
-        {QStringLiteral("cx"), sceneX(f.center().x())},
-        {QStringLiteral("cz"), sceneZ(f.center().y())},
+        {QStringLiteral("cx"), sceneX(origin.x())},
+        {QStringLiteral("cz"), sceneZ(origin.y())},
         {QStringLiteral("width"), f.width()},
         {QStringLiteral("depth"), f.height()},
+        {QStringLiteral("outline"), outline},
+        {QStringLiteral("inner"), inner},
+        {QStringLiteral("boxX"), f.center().x() - origin.x()},
+        {QStringLiteral("boxZ"), f.center().y() - origin.y()},
         {QStringLiteral("height"), buildingHeight(b)},
         {QStringLiteral("floors"), b.floors()},
         {QStringLiteral("condition"), toString(b.condition())},
@@ -86,16 +103,43 @@ QVariantMap EntityPresenter::buildingRow(const Building& b, const City& city)
 QVariantMap EntityPresenter::roadRow(const Road& r, const City& city)
 {
     const Incident* inc = city.openIncidentOn(r.id());
-    const Point2D mid = (r.start() + r.end()) * 0.5;
-    const double angle = std::atan2(r.end().y() - r.start().y(), r.end().x() - r.start().x()) * 57.29577951308232;
+    const Polyline& path = r.path();
+    QVariantList flat;
+    for (const Point2D& p : path)
+        flat << sceneX(p.x()) << sceneZ(p.y());
+
+    auto angleOf = [](const Point2D& a, const Point2D& b) {
+        return std::atan2(b.y() - a.y(), b.x() - a.x()) * 57.29577951308232;
+    };
+    auto place = [&](const Point2D& p, double angle, double length) {
+        return QVariantMap{{QStringLiteral("x"), sceneX(p.x())}, {QStringLiteral("z"), sceneZ(p.y())},
+                           {QStringLiteral("angle"), angle}, {QStringLiteral("length"), length}};
+    };
+    // Incident effects sit at the road's position (half way along it, where
+    // the marker is and responders stop), turned to the piece they are on.
+    const Point2D mid = r.position();
+    std::size_t piece = 1;
+    double nearest = 1e18;
+    for (std::size_t i = 1; i < path.size(); ++i) {
+        const double d = distanceToSegment(mid, path[i - 1], path[i]);
+        if (d < nearest - 1e-9) {
+            nearest = d;
+            piece = i;
+        }
+    }
+    // Barriers a little way in from each end of a closed road.
+    const double inset = std::min(26.0, r.length() / 3.0);
+    const Point2D startP = pointAlong(path, inset);
+    const Point2D endP = pointAlong(path, r.length() - inset);
     return {
         {QStringLiteral("entityId"), r.id()},
         {QStringLiteral("name"), r.name()},
-        {QStringLiteral("cx"), sceneX(mid.x())},
-        {QStringLiteral("cz"), sceneZ(mid.y())},
+        {QStringLiteral("path"), flat},
+        {QStringLiteral("mid"), place(mid, angleOf(path[piece - 1], path[piece]), distance(path[piece - 1], path[piece]))},
+        {QStringLiteral("startCap"), place(startP, angleOf(path[0], path[1]), 0.0)},
+        {QStringLiteral("endCap"), place(endP, angleOf(path[path.size() - 2], path.back()), 0.0)},
         {QStringLiteral("length"), r.length()},
         {QStringLiteral("width"), r.width()},
-        {QStringLiteral("angle"), angle},
         {QStringLiteral("lanes"), r.lanes()},
         {QStringLiteral("condition"), toString(r.condition())},
         {QStringLiteral("blocked"), r.isBlocked()},
@@ -130,6 +174,7 @@ QVariantMap EntityPresenter::incidentRow(const Incident& i, const City& city)
 {
     const CityEntity* target = city.find(i.targetId());
     const Point2D p = target ? target->position() : Point2D();
+    const auto* building = dynamic_cast<const Building*>(target);
     return {
         {QStringLiteral("entityId"), i.id()},
         {QStringLiteral("type"), incidentKey(i.type())},
@@ -144,6 +189,9 @@ QVariantMap EntityPresenter::incidentRow(const Incident& i, const City& city)
         {QStringLiteral("started"), i.startedAt().toString()},
         {QStringLiteral("x"), sceneX(p.x())},
         {QStringLiteral("z"), sceneZ(p.y())},
+        // Marker height: just above the roof for buildings, low over the
+        // carriageway for roads, so the pin points at the affected spot.
+        {QStringLiteral("markerY"), building ? buildingHeight(*building) + 18.0 : 18.0},
     };
 }
 
@@ -188,11 +236,16 @@ QVariantMap EntityPresenter::details(const QString& id, const City& city, double
     if (!e)
         return {};
     QVariantList rows;
+    const double mpu = city.frame().metresPerUnit(); // metres per world unit
     addRow(rows, QStringLiteral("ID"), e->id());
 
     // Choose the detail layout from the dynamic type of the entity.
     if (const auto* b = dynamic_cast<const Building*>(e)) {
         addRow(rows, QStringLiteral("Type"), b->typeLabel());
+        if (b->hasOutline())
+            addRow(rows, QStringLiteral("Footprint"), QStringLiteral("%1 m\u00B2").arg(qRound(area(b->outline()) * mpu * mpu)));
+        if (city.isImported())
+            addRow(rows, QStringLiteral("Location"), city.frame().describe(b->position()));
         addRow(rows, QStringLiteral("Height"),
                QStringLiteral("%1 m (%2 %3)")
                    .arg(qRound(buildingHeight(*b) / 3.0))
@@ -206,12 +259,12 @@ QVariantMap EntityPresenter::details(const QString& id, const City& city, double
             addRow(rows, QStringLiteral("Service"), toString(u->service()));
             addRow(rows, QStringLiteral("Service status"), u->isOnline() ? QStringLiteral("Online") : QStringLiteral("OFFLINE"),
                    u->isOnline() ? QStringLiteral("ok") : QStringLiteral("failure"));
-            addRow(rows, QStringLiteral("Service radius"), QStringLiteral("%1 m").arg(u->serviceRadius()));
+            addRow(rows, QStringLiteral("Service radius"), QStringLiteral("%1 m").arg(qRound(u->serviceRadius() * mpu)));
         }
         addIncidentRows(rows, b->id(), city);
     } else if (const auto* r = dynamic_cast<const Road*>(e)) {
         addRow(rows, QStringLiteral("Road type"), r->typeLabel());
-        addRow(rows, QStringLiteral("Length"), QStringLiteral("%1 m").arg(qRound(r->length())));
+        addRow(rows, QStringLiteral("Length"), QStringLiteral("%1 m").arg(qRound(r->length() * mpu)));
         addRow(rows, QStringLiteral("Condition"), toString(r->condition()), conditionTone(r->condition()));
         addRow(rows, QStringLiteral("Traffic"), r->isBlocked() ? QStringLiteral("CLOSED") : QStringLiteral("Open"),
                r->isBlocked() ? QStringLiteral("danger") : QStringLiteral("ok"));
@@ -223,10 +276,11 @@ QVariantMap EntityPresenter::details(const QString& id, const City& city, double
                            : v->status() == VehicleStatus::AtScene ? QStringLiteral("fire") : QStringLiteral("info");
         addRow(rows, QStringLiteral("Status"), toString(v->status()), tone);
         const CityEntity* base = city.find(v->baseId());
-        addRow(rows, QStringLiteral("Home base"), base ? base->name() : v->baseId());
+        addRow(rows, QStringLiteral("Home base"),
+               base ? base->name() : (v->baseId().isEmpty() ? QStringLiteral("Staging point") : v->baseId()));
         const Point2D p = v->positionAt(minutes);
-        addRow(rows, QStringLiteral("Position"), QStringLiteral("x %1, y %2").arg(qRound(p.x())).arg(qRound(p.y())));
-        addRow(rows, QStringLiteral("Speed"), QStringLiteral("%1 m/min").arg(qRound(v->speed())));
+        addRow(rows, QStringLiteral("Position"), city.frame().describe(p));
+        addRow(rows, QStringLiteral("Speed"), QStringLiteral("%1 m/min").arg(qRound(v->speed() * mpu)));
         const Incident* inc = city.incident(v->assignedIncident());
         const CityEntity* target = inc ? city.find(inc->targetId()) : nullptr;
         const bool returning = v->status() == VehicleStatus::Returning;
@@ -242,6 +296,8 @@ QVariantMap EntityPresenter::details(const QString& id, const City& city, double
                 roles << QStringLiteral("%1 (%2)").arg(toString(t), toString(v->roleFor(t)).toLower());
         addRow(rows, QStringLiteral("Responds to"), roles.join(QStringLiteral("\n")));
     }
+    if (!e->sourceInfo().isEmpty())
+        addRow(rows, QStringLiteral("Source data"), QString(e->sourceInfo()).replace(QStringLiteral(" \u00B7 "), QStringLiteral("\n")));
     return {
         {QStringLiteral("entityId"), e->id()},
         {QStringLiteral("title"), e->name()},

@@ -40,10 +40,18 @@ rectangle "DEAD RECKONING" {
   package "Scenario control" {
     usecase "Run / pause simulation" as UC_Run
     usecase "Change speed (1x, 2x, 4x)" as UC_Speed
-    usecase "New scenario" as UC_New
+    usecase "New scenario\n(built-in city)" as UC_New
     usecase "Save scenario (JSON)" as UC_Save
     usecase "Load scenario (JSON)" as UC_Load
     usecase "Replay recorded events" as UC_Replay
+  }
+
+  package "Custom map" {
+    usecase "Import GeoPackage map" as UC_Import
+    usecase "Choose layers and\nreference point" as UC_Layers
+    usecase "Map attribute values\nto roles (amenity = hospital)" as UC_Roles
+    usecase "Choose drivable\nroad classes" as UC_Roads
+    usecase "Build 3D city\nfrom footprints and roads" as UC_Build
   }
 }
 
@@ -61,11 +69,13 @@ User --> UC_Speed
 User --> UC_New
 User --> UC_Save
 User --> UC_Load
+User --> UC_Import
 
 Clock --> UC_Move
 Clock --> UC_Arrive
 UC_Save --> FS
 UC_Load --> FS
+UC_Import --> FS
 
 ' Written parent-first so the specialised use cases sit to the right.
 UC_Init <|-- UC_Fire
@@ -84,5 +94,10 @@ UC_Dispatch <.. UC_Error : <<extend>>
 UC_Reconstruct <.. UC_Scrub : <<extend>>
 UC_Reconstruct ..> UC_Replay : <<include>>
 UC_Load ..> UC_Replay : <<include>>
+UC_Import ..> UC_Layers : <<include>>
+UC_Import ..> UC_Roles : <<include>>
+UC_Import ..> UC_Roads : <<include>>
+UC_Import ..> UC_Build : <<include>>
+UC_Import <.. UC_Error : <<extend>>
 
 @enduml

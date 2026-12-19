@@ -11,9 +11,20 @@
 #include "models/UtilityFacility.h"
 #include "persistence/ScenarioRepository.h"
 
+#include "geodata/GeoPackage.h"
+#include "geodata/MapImporter.h"
+#include "geodata/WkbReader.h"
+#include "models/LocalFrame.h"
+#include "models/Shapes.h"
+
 #include <QCoreApplication>
+#include <QDataStream>
 #include <QDir>
+#include <QSqlDatabase>
+#include <QSqlError>
+#include <QSqlQuery>
 #include <QTemporaryDir>
+#include <cmath>
 #include <cstdio>
 #include <functional>
 
@@ -217,6 +228,246 @@ static void testPersistence()
     CHECK(loaded.log().size() == original.log().size());
 }
 
+// --- map data -------------------------------------------------------------------
+
+static QByteArray wkbPoints(QDataStream& s, const std::vector<Point2D>& pts)
+{
+    s << quint32(pts.size());
+    for (const Point2D& p : pts)
+        s << p.x() << p.y();
+    return {};
+}
+
+static QByteArray wkbLine(const std::vector<Point2D>& pts, bool bigEndian = false)
+{
+    QByteArray out;
+    QDataStream s(&out, QIODevice::WriteOnly);
+    s.setByteOrder(bigEndian ? QDataStream::BigEndian : QDataStream::LittleEndian);
+    s.setFloatingPointPrecision(QDataStream::DoublePrecision);
+    s << quint8(bigEndian ? 0 : 1) << quint32(2);
+    wkbPoints(s, pts);
+    return out;
+}
+
+static QByteArray wkbPolygon(const Ring& ring)
+{
+    QByteArray out;
+    QDataStream s(&out, QIODevice::WriteOnly);
+    s.setByteOrder(QDataStream::LittleEndian);
+    s.setFloatingPointPrecision(QDataStream::DoublePrecision);
+    Ring closed = ring;
+    closed.push_back(ring.front());
+    s << quint8(1) << quint32(3) << quint32(1);
+    wkbPoints(s, closed);
+    return out;
+}
+
+// GeoPackage binary header: magic, version, flags (little endian, no envelope), srs id.
+static QByteArray gpkgBlob(const QByteArray& wkb, qint32 srs)
+{
+    QByteArray out("GP");
+    out.append(char(0)).append(char(0x01));
+    out.append(reinterpret_cast<const char*>(&srs), 4); // test machines are little endian
+    return out + wkb;
+}
+
+static Ring square(double e, double n, double size)
+{
+    return {Point2D(e, n), Point2D(e + size, n), Point2D(e + size, n + size), Point2D(e, n + size)};
+}
+
+static void testShapesAndFrames()
+{
+    std::puts("shapes and local frames");
+    const Ring l = {Point2D(0, 0), Point2D(100, 0), Point2D(100, 20), Point2D(20, 20), Point2D(20, 100), Point2D(0, 100)};
+    CHECK(std::abs(area(l) - 3600.0) < 1e-9);
+    CHECK(pointInPolygon(Point2D(10, 50), l));
+    CHECK(!pointInPolygon(Point2D(60, 60), l)); // inside the bounding box, outside the L
+    CHECK(pointInPolygon(interiorPoint(l), l));
+    CHECK(simplify({Point2D(0, 0), Point2D(50, 0.1), Point2D(100, 0)}, 0.5).size() == 2);
+
+    const Road bent(QStringLiteral("R-X"), QStringLiteral("Bent"), Polyline{Point2D(0, 0), Point2D(100, 0), Point2D(100, 100)});
+    CHECK(bent.length() == 200.0);
+    CHECK(bent.position() == Point2D(100, 0)); // half way along the road
+    CHECK(bent.contains(Point2D(100, 60)) && !bent.contains(Point2D(50, 50)));
+
+    // 0.001 degree of latitude is about 110.9 m at 33.6 N; world y grows southwards.
+    const LocalFrame geo(Point2D(72.99, 33.64), true, 1.0, QStringLiteral("WGS 84"), Point2D(700, 430));
+    const Point2D north = geo.toWorld(Point2D(72.99, 33.641));
+    CHECK(std::abs((430 - north.y()) / LocalFrame::UnitsPerMetre - 110.9) < 0.3);
+    CHECK(distance(geo.toSource(north), Point2D(72.99, 33.641)) < 1e-9);
+    const LocalFrame utm(Point2D(300000, 3700000), false, 1.0, QStringLiteral("UTM 43N"), Point2D(700, 430));
+    CHECK(utm.toWorld(Point2D(300010, 3700000)) == Point2D(720, 430));
+
+    // WKB in both byte orders, wrapped in a GeoPackage header.
+    const std::vector<Point2D> pts = {Point2D(1.5, 2.5), Point2D(3.5, -4.25)};
+    for (bool be : {false, true}) {
+        const GeometryParts g = WkbReader::parseGeoPackage(gpkgBlob(wkbLine(pts, be), 4326));
+        CHECK(g.lines.size() == 1 && g.lines.front() == pts);
+    }
+    CHECK(throws<GeoDataError>([] { WkbReader::parseGeoPackage(QByteArray("GP\0\x01\0\0\0\0\x01\x02", 10)); }));
+}
+
+static QString writeTestGeoPackage(const QString& path)
+{
+    const QString conn = QStringLiteral("test_gpkg_writer");
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), conn);
+        db.setDatabaseName(path);
+        if (!db.open())
+            return db.lastError().text();
+        QSqlQuery q(db);
+        const char* const ddl[] = {
+            "CREATE TABLE gpkg_spatial_ref_sys (srs_name TEXT, srs_id INTEGER PRIMARY KEY, organization TEXT, "
+            "organization_coordsys_id INTEGER, definition TEXT, description TEXT)",
+            "INSERT INTO gpkg_spatial_ref_sys VALUES ('WGS 84 / UTM zone 43N', 32643, 'EPSG', 32643, "
+            "'PROJCS[\"WGS 84 / UTM zone 43N\",GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\"]],UNIT[\"metre\",1]]', '')",
+            "CREATE TABLE gpkg_contents (table_name TEXT PRIMARY KEY, data_type TEXT, identifier TEXT, "
+            "description TEXT, last_change TEXT, min_x REAL, min_y REAL, max_x REAL, max_y REAL, srs_id INTEGER)",
+            "INSERT INTO gpkg_contents (table_name, data_type, srs_id) VALUES ('buildings', 'features', 32643), "
+            "('roads', 'features', 32643)",
+            "CREATE TABLE gpkg_geometry_columns (table_name TEXT, column_name TEXT, geometry_type_name TEXT, "
+            "srs_id INTEGER, z TINYINT, m TINYINT)",
+            "INSERT INTO gpkg_geometry_columns VALUES ('buildings', 'geom', 'POLYGON', 32643, 0, 0), "
+            "('roads', 'geom', 'LINESTRING', 32643, 0, 0)",
+            "CREATE TABLE buildings (fid INTEGER PRIMARY KEY AUTOINCREMENT, geom BLOB, name TEXT, amenity TEXT, "
+            "building TEXT, levels INTEGER)",
+            "CREATE TABLE roads (fid INTEGER PRIMARY KEY AUTOINCREMENT, geom BLOB, name TEXT, highway TEXT)",
+        };
+        for (const char* sql : ddl)
+            if (!q.exec(QLatin1String(sql)))
+                return q.lastError().text();
+
+        const double E = 300000, N = 3700000; // UTM metres
+        const auto at = [&](const Ring& r) { Ring o; for (const Point2D& p : r) o.emplace_back(E + p.x(), N + p.y()); return o; };
+        struct B { Ring ring; const char* name; const char* amenity; const char* building; int levels; };
+        const Ring lShape = {Point2D(300, 120), Point2D(380, 120), Point2D(380, 180), Point2D(350, 180),
+                             Point2D(350, 140), Point2D(300, 140)};
+        const B buildings[] = {
+            {square(20, 20, 30), "Station 9", "fire_station", "yes", 0},
+            {square(250, 30, 40), "General Hospital", "hospital", "yes", 0},
+            {square(120, 140, 40), "", "", "yes", 5},
+            {square(60, 150, 3), "Kiosk", "", "yes", 0},          // 9 m2: too small
+            {lShape, "Grid Substation", "", "substation", 0},
+            {square(150, 30, 30), "Car park roof", "", "roof", 0}, // excluded by role
+        };
+        for (const B& b : buildings) {
+            q.prepare(QStringLiteral("INSERT INTO buildings (geom, name, amenity, building, levels) VALUES (?, ?, ?, ?, ?)"));
+            q.addBindValue(gpkgBlob(wkbPolygon(at(b.ring)), 32643));
+            q.addBindValue(QString::fromLatin1(b.name));
+            q.addBindValue(*b.amenity ? QVariant(QString::fromLatin1(b.amenity)) : QVariant());
+            q.addBindValue(QString::fromLatin1(b.building));
+            q.addBindValue(b.levels > 0 ? QVariant(b.levels) : QVariant());
+            if (!q.exec())
+                return q.lastError().text();
+        }
+        struct R { std::vector<Point2D> line; const char* name; const char* highway; };
+        const R roads[] = {
+            {{Point2D(0, 0), Point2D(400, 0)}, "South Street", "residential"},
+            {{Point2D(0, 200), Point2D(400, 200)}, "North Street", "residential"},
+            {{Point2D(0, 0), Point2D(0, 200)}, "West Lane", "service"},
+            {{Point2D(400, 0), Point2D(400, 200)}, "East Lane", "service"},
+            {{Point2D(200, 2), Point2D(200, 198)}, "Middle Lane", "service"}, // stops 2 m short at both ends
+            {{Point2D(100, 100), Point2D(150, 100)}, "Lost Lane", "service"}, // touches nothing
+            {{Point2D(50, 0), Point2D(50, 200)}, "Garden Walk", "footway"},
+        };
+        for (const R& r : roads) {
+            q.prepare(QStringLiteral("INSERT INTO roads (geom, name, highway) VALUES (?, ?, ?)"));
+            std::vector<Point2D> pts;
+            for (const Point2D& p : r.line)
+                pts.emplace_back(E + p.x(), N + p.y());
+            q.addBindValue(gpkgBlob(wkbLine(pts), 32643));
+            q.addBindValue(QString::fromLatin1(r.name));
+            q.addBindValue(QString::fromLatin1(r.highway));
+            if (!q.exec())
+                return q.lastError().text();
+        }
+        db.close();
+    }
+    QSqlDatabase::removeDatabase(conn);
+    return {};
+}
+
+static void testGeoPackageImport()
+{
+    std::puts("geopackage import");
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("grid.gpkg"));
+    const QString error = writeTestGeoPackage(path);
+    CHECK(error.isEmpty());
+    if (!error.isEmpty())
+        std::printf("  %s\n", qPrintable(error));
+
+    MapImportSettings settings;
+    {
+        const GeoPackage gpkg(path);
+        CHECK(gpkg.layers().size() == 2);
+        CHECK(gpkg.requireLayer(QStringLiteral("buildings")).isPolygonal());
+        CHECK(gpkg.requireLayer(QStringLiteral("roads")).isLinear());
+        CHECK(!gpkg.spatialRef(32643).geographic);
+        CHECK(gpkg.distinctValues(QStringLiteral("roads"), QStringLiteral("highway")).size() == 3);
+        CHECK(throws<GeoDataError>([&] { gpkg.distinctValues(QStringLiteral("roads"), QStringLiteral("x\"; DROP")); }));
+
+        settings = MapImporter::suggest(gpkg);
+        CHECK(settings.buildingLayer == QLatin1String("buildings") && settings.roadLayer == QLatin1String("roads"));
+        CHECK(settings.typeFields == QStringList({QStringLiteral("amenity"), QStringLiteral("building")}));
+        CHECK(settings.roleOf(QStringLiteral("amenity"), QStringLiteral("fire_station")) == MapRole::FireStation);
+        CHECK(settings.roleOf(QStringLiteral("building"), QStringLiteral("substation")) == MapRole::PowerUtility);
+        CHECK(settings.roleOf(QStringLiteral("building"), QStringLiteral("yes")) == MapRole::Default);
+        CHECK(settings.excludedRoadClasses == QStringList{QStringLiteral("footway")});
+        CHECK(settings.floorsField == QLatin1String("levels"));
+    }
+    CHECK(throws<GeoDataError>([&] { GeoPackage bad(dir.filePath(QStringLiteral("missing.gpkg"))); }));
+
+    const ImportResult result = MapImporter::run(settings);
+    const ImportReport& rep = result.report;
+    const City& city = result.city;
+    CHECK(rep.buildingsRead == 6 && rep.buildingsKept == 4);
+    CHECK(rep.buildingsTooSmall == 1 && rep.buildingsExcluded == 1);
+    CHECK(rep.roadsExcluded == 1);
+    CHECK(rep.roadsDisconnected == 1);       // Lost Lane
+    CHECK(rep.junctionsAdded == 2);          // both ends of Middle Lane joined
+    // South and North Street are cut where Middle Lane joins them: 7 sections.
+    CHECK(city.isImported() && city.all<Road>().size() == 7);
+    CHECK(RoadNetwork(city).components().size() == 1);
+    CHECK(city.all<UtilityFacility>().size() == 1);
+    CHECK(city.all<EmergencyVehicle>().size() == 6); // 2 per base; repair crews at a staging point
+    CHECK(rep.notes.size() == 2);
+    const Building* station = nullptr;
+    const Building* homes = nullptr;
+    for (const Building* b : city.all<Building>()) {
+        if (b->name() == QLatin1String("Station 9"))
+            station = b;
+        if (b->buildingType() == BuildingType::Residential)
+            homes = b;
+    }
+    CHECK(station && station->buildingType() == BuildingType::FireStation && station->hasOutline());
+    CHECK(station && station->sourceInfo().contains(QLatin1String("amenity=fire_station")));
+    CHECK(homes && homes->floors() == 5);
+    // 30 m square at 2 units per metre.
+    CHECK(station && std::abs(area(station->outline()) - 3600.0) < 1.0);
+    const auto* truck = city.findAs<EmergencyVehicle>(QStringLiteral("V-F1"));
+    CHECK(truck && truck->baseId() == station->id());
+    CHECK(city.findAs<EmergencyVehicle>(QStringLiteral("V-R1")) && city.findAs<EmergencyVehicle>(QStringLiteral("V-R1"))->baseId().isEmpty());
+
+    // The imported city saves and loads like the built-in one.
+    CHECK(City::fromJson(city.toJson()).toJson() == city.toJson());
+
+    // And it runs: a fire on the residential building, put out by the mapped fire station.
+    SimulationEngine engine;
+    engine.newScenario(city);
+    const QString fire = engine.initiateIncident(EventType::Fire, homes->id(), 2);
+    engine.dispatch(QStringLiteral("V-F1"), fire);
+    CHECK(engine.currentCity().findAs<Vehicle>(QStringLiteral("V-F1"))->route().size() >= 3);
+    engine.advanceClock(60);
+    CHECK(engine.currentCity().findAs<Vehicle>(QStringLiteral("V-F1"))->status() == VehicleStatus::AtScene);
+    engine.resolve(fire);
+    CHECK(conditionOf(engine.currentCity(), qPrintable(homes->id())) == Condition::FireDamaged);
+    const QString cut = engine.initiateIncident(EventType::InfrastructureFailure, city.all<UtilityFacility>().front()->id(), 2);
+    engine.dispatch(QStringLiteral("V-R1"), cut);
+    CHECK(engine.currentCity().incident(cut)->responders().size() == 1);
+}
+
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
@@ -226,6 +477,8 @@ int main(int argc, char** argv)
     testResponseAndReconstruction();
     testRoadNetwork();
     testPersistence();
+    testShapesAndFrames();
+    testGeoPackageImport();
     std::printf("\n%d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

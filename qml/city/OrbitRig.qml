@@ -6,6 +6,14 @@ import QtQuick3D
 Node {
     id: rig
 
+    // Extent of the city (scene units) and the overview target.
+    property real span: 1400
+    property real worldWidth: 1400
+    property real worldDepth: 860
+    property real homeX: 0
+    property real homeZ: 30
+    readonly property real scaleK: span / 1400
+
     property real yaw: -18
     property real pitch: -50
     property real distance: 1500
@@ -14,7 +22,7 @@ Node {
     readonly property alias camera: cam
 
     readonly property real minDistance: 160
-    readonly property real maxDistance: 2600
+    readonly property real maxDistance: 2600 * scaleK
 
     position: Qt.vector3d(targetX, 0, targetZ)
     eulerRotation.y: yaw
@@ -33,7 +41,7 @@ Node {
             z: rig.distance
             fieldOfView: 38
             clipNear: 4
-            clipFar: 9000
+            clipFar: 9000 * rig.scaleK
         }
     }
 
@@ -62,8 +70,9 @@ Node {
             animateTarget = true
             animOff.restart()
         }
-        targetX = Math.max(-800, Math.min(800, x))
-        targetZ = Math.max(-520, Math.min(520, z))
+        const hx = worldWidth / 2 + 100, hz = worldDepth / 2 + 90
+        targetX = Math.max(homeX - hx, Math.min(homeX + hx, x))
+        targetZ = Math.max(homeZ - 30 - hz, Math.min(homeZ - 30 + hz, z))
     }
 
     function focus(x, z) {
@@ -75,7 +84,7 @@ Node {
     function reset() {
         yaw = -18
         pitch = -50
-        distance = 1500
-        setTarget(0, 30, true)
+        distance = 1500 * scaleK
+        setTarget(homeX, homeZ, true)
     }
 }

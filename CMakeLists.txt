@@ -9,16 +9,18 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Concurrent)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Concurrent Sql)
 qt_standard_project_setup(REQUIRES 6.5)
 
 # ---------------------------------------------------------------------------
-# Business logic + data layer. Depends on QtCore only (no QML, no 3D), so the
-# simulation can be compiled and tested on its own.
+# Business logic + data layer. Depends on QtCore and QtSql only (no QML, no 3D),
+# so the simulation and the map import can be compiled and tested on their own.
 # ---------------------------------------------------------------------------
 add_library(dr_core STATIC
     src/models/Types.h              src/models/Types.cpp
     src/models/Geometry.h
+    src/models/Shapes.h             src/models/Shapes.cpp
+    src/models/LocalFrame.h         src/models/LocalFrame.cpp
     src/models/SimTime.h            src/models/SimTime.cpp
     src/models/Exceptions.h
     src/models/CityEntity.h         src/models/CityEntity.cpp
@@ -39,10 +41,14 @@ add_library(dr_core STATIC
     src/simulation/SimulationEngine.h src/simulation/SimulationEngine.cpp
     src/investigation/Investigation.h src/investigation/Investigation.cpp
     src/persistence/ScenarioRepository.h src/persistence/ScenarioRepository.cpp
+    src/geodata/WkbReader.h         src/geodata/WkbReader.cpp
+    src/geodata/GeoPackage.h        src/geodata/GeoPackage.cpp
+    src/geodata/MapImportSettings.h src/geodata/MapImportSettings.cpp
+    src/geodata/MapImporter.h       src/geodata/MapImporter.cpp
 )
 set_target_properties(dr_core PROPERTIES AUTOMOC ON)
 target_include_directories(dr_core PUBLIC src)
-target_link_libraries(dr_core PUBLIC Qt6::Core Qt6::Concurrent)
+target_link_libraries(dr_core PUBLIC Qt6::Core Qt6::Concurrent Qt6::Sql)
 if(MSVC)
     target_compile_options(dr_core PUBLIC /W4 /permissive-)
 else()
@@ -76,6 +82,10 @@ if(DR_BUILD_APP)
             src/controllers/CityScenery.h         src/controllers/CityScenery.cpp
             src/controllers/EntityPresenter.h     src/controllers/EntityPresenter.cpp
             src/controllers/SimulationController.h src/controllers/SimulationController.cpp
+            src/controllers/MapImportController.h src/controllers/MapImportController.cpp
+            src/rendering/MeshBuilder.h           src/rendering/MeshBuilder.cpp
+            src/rendering/FootprintGeometry.h     src/rendering/FootprintGeometry.cpp
+            src/rendering/RoadGeometry.h          src/rendering/RoadGeometry.cpp
         QML_FILES
             qml/Main.qml
             qml/Theme.qml
@@ -102,6 +112,10 @@ if(DR_BUILD_APP)
             qml/panels/IncidentPanel.qml
             qml/panels/EntityPanel.qml
             qml/panels/HistoryPanel.qml
+            qml/panels/ImportDialog.qml
+            qml/components/DrComboBox.qml
+            qml/components/DrCheck.qml
+            qml/components/DrField.qml
         RESOURCES
             assets/textures/facade_residential.png
             assets/textures/facade_residential_glow.png
@@ -124,7 +138,7 @@ if(DR_BUILD_APP)
     )
 
     # The generated QML type registration includes the controller headers by file name.
-    target_include_directories(DeadReckoning PRIVATE src/controllers)
+    target_include_directories(DeadReckoning PRIVATE src/controllers src/rendering)
     target_link_libraries(DeadReckoning PRIVATE
         dr_core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Quick3D)
 endif()

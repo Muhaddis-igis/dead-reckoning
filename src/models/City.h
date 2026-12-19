@@ -5,6 +5,7 @@
 
 #include "models/CityEntity.h"
 #include "models/Incident.h"
+#include "models/LocalFrame.h"
 
 #include <memory>
 #include <vector>
@@ -13,6 +14,8 @@ namespace dr {
 
 class City {
 public:
+    // Size of the built-in city. Its centre is also the scene origin of the
+    // 3D view; imported maps are placed so their reference point lands there.
     static constexpr double WorldWidth = 1400.0;
     static constexpr double WorldHeight = 860.0;
 
@@ -24,6 +27,15 @@ public:
     ~City() = default;
 
     const QString& name() const { return m_name; }
+
+    // Area covered by the city in world units (the built-in grid, or the
+    // extent of an imported map).
+    const Rect2D& bounds() const { return m_bounds; }
+    void setBounds(const Rect2D& r) { m_bounds = r; }
+    // Map coordinate system of an imported city (invalid for the built-in one).
+    const LocalFrame& frame() const { return m_frame; }
+    void setFrame(const LocalFrame& f) { m_frame = f; }
+    bool isImported() const { return m_frame.isValid(); }
 
     CityEntity& addEntity(std::unique_ptr<CityEntity> entity); // throws on duplicate ID
 
@@ -73,12 +85,16 @@ public:
     {
         using std::swap;
         swap(a.m_name, b.m_name);
+        swap(a.m_bounds, b.m_bounds);
+        swap(a.m_frame, b.m_frame);
         swap(a.m_entities, b.m_entities);
         swap(a.m_incidents, b.m_incidents);
     }
 
 private:
     QString m_name;
+    Rect2D m_bounds{0.0, 0.0, WorldWidth, WorldHeight};
+    LocalFrame m_frame;
     std::vector<std::unique_ptr<CityEntity>> m_entities;
     std::vector<Incident> m_incidents;
 };

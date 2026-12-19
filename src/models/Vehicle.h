@@ -24,8 +24,13 @@ public:
     bool contains(const Point2D& p) const override { return distance(p, position()) <= 16.0; }
     QJsonObject toJson() const override;
 
-    // World units travelled per simulated minute. Overridden per vehicle type.
-    virtual double speed() const { return 70.0; }
+    // World units travelled per simulated minute: the type's base speed
+    // (virtual, overridden per vehicle type) times the city's travel scale.
+    virtual double baseSpeed() const { return 70.0; }
+    double speed() const { return baseSpeed() * m_speedFactor; }
+    double speedFactor() const { return m_speedFactor; }
+    // Larger imported maps use a factor > 1 so trips take a similar real time.
+    void setSpeedFactor(double factor) { m_speedFactor = factor > 0.0 ? factor : 1.0; }
 
     VehicleStatus status() const { return m_status; }
     bool isAvailable() const { return m_status == VehicleStatus::Available; }
@@ -62,6 +67,7 @@ private:
     QString m_incidentId;
     SimTime m_departedAt;
     SimTime m_eta;
+    double m_speedFactor = 1.0;
 };
 
 } // namespace dr

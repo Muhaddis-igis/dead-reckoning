@@ -48,6 +48,7 @@ ApplicationWindow {
         controller: win.controller
         anchors { left: parent.left; right: parent.right; top: parent.top; margins: win.gap }
         onNewRequested: win.controller.newScenario()
+        onImportRequested: mapDialog.open()
         onOpenRequested: openDialog.open()
         onSaveRequested: saveDialog.open()
         onOverviewRequested: scene.rig.reset()
@@ -105,6 +106,17 @@ ApplicationWindow {
         title: "Load scenario"
         nameFilters: ["DEAD RECKONING scenario (*.json)", "All files (*)"]
         onAccepted: win.controller.loadScenario(selectedFile)
+    }
+    FileDialog {
+        id: mapDialog
+        title: "Open a GeoPackage with buildings and roads"
+        nameFilters: ["GeoPackage (*.gpkg)", "All files (*)"]
+        onAccepted: importDialog.openFile(selectedFile)
+    }
+    ImportDialog {
+        id: importDialog
+        objectName: "importDialog"
+        controller: win.controller
     }
     FileDialog {
         id: saveDialog

@@ -14,12 +14,21 @@ Item {
     property alias rig: rig
     // Screen rectangle not covered by panels; markers outside it are hidden.
     property rect markerArea: Qt.rect(0, 0, width, height)
+    // Size of the city in scene units: fog, shadows and camera limits follow it.
+    readonly property var world: controller.world
+    readonly property real span: Math.max(1400, world.width || 1400, world.height || 0)
 
     // halfWidth keeps a marker's full width (badge or label) inside the area.
     function inMarkerArea(p, halfWidth) {
         const hw = halfWidth || 0
         return p.z > 0 && p.x - hw >= markerArea.x && p.x + hw <= markerArea.x + markerArea.width
                && p.y >= markerArea.y && p.y <= markerArea.y + markerArea.height
+    }
+
+    // A new city (built-in or imported) starts from its overview.
+    Connections {
+        target: root.controller
+        function onSceneryChanged() { rig.reset() }
     }
 
     function focusOn(id) {
@@ -55,8 +64,8 @@ Item {
                 enabled: true
                 color: "#0a1322"
                 depthEnabled: true
-                depthNear: 1400
-                depthFar: 3600
+                depthNear: root.span
+                depthFar: root.span * 2.6
             }
             // Historical view: desaturated, slightly warm and vignetted.
             // The historical colour grade is applied in 2D (see layer below):
@@ -72,7 +81,14 @@ Item {
             contrast: 0.05
         }
 
-        OrbitRig { id: rig }
+        OrbitRig {
+            id: rig
+            span: root.span
+            worldWidth: root.world.width || 1400
+            worldDepth: root.world.height || 860
+            homeX: root.world.cx || 0
+            homeZ: (root.world.cz || 0) + (root.world.imported ? 0 : 30)
+        }
 
         // Moonlight with shadows, plus a cool fill light.
         DirectionalLight {
@@ -83,7 +99,7 @@ Item {
             castsShadow: true
             shadowMapQuality: Light.ShadowMapQualityVeryHigh
             shadowFactor: 55
-            shadowMapFar: 4000
+            shadowMapFar: root.span * 2.9
             pcfFactor: 2
             csmNumSplits: 2
         }
@@ -99,11 +115,12 @@ Item {
             model: root.controller.roads
             delegate: RoadNode {
                 entityId: model.entityId
-                x: model.cx
-                z: model.cz
-                length: model.length
+                path: model.path
+                mid: model.mid
+                startCap: model.startCap
+                endCap: model.endCap
+                roadLength: model.length
                 roadWidth: model.width
-                angle: model.angle
                 condition: model.condition
                 blocked: model.blocked
                 incidentType: model.incidentType
@@ -131,6 +148,10 @@ Item {
                 incidentType: model.incidentType
                 severity: model.severity
                 variant: model.variant
+                outline: model.outline
+                inner: model.inner
+                boxX: model.boxX
+                boxZ: model.boxZ
                 selected: root.controller.selectedId === model.entityId
             }
         }
@@ -230,7 +251,7 @@ Item {
         Repeater {
             model: root.controller.incidents
             delegate: MapMarker {
-                readonly property vector3d sp: overlay.project(model.x, 70, model.z)
+                readonly property vector3d sp: overlay.project(model.x, model.markerY, model.z)
                 kind: "incident"
                 incidentType: model.type
                 label: model.entityId + "  " + model.targetName

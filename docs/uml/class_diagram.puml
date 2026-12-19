@@ -10,6 +10,7 @@ package "models" {
     - id : QString
     - name : QString
     - position : Point2D
+    - sourceInfo : QString
     - {static} s_liveCount : int
     + {abstract} kind() : EntityKind
     + {abstract} typeLabel() : QString
@@ -26,12 +27,14 @@ package "models" {
   class Building {
     - type : BuildingType
     - footprint : Rect2D
+    - outline : Ring
     - floors : int
     - condition : Condition
     - integrity : int
     + ignite(severity : int)
     + extinguish()
     + applyDamage(percent : int)
+    + hasOutline() : bool
   }
 
   class UtilityFacility {
@@ -43,9 +46,10 @@ package "models" {
   }
 
   class Road {
-    - start : Point2D
-    - end : Point2D
+    - path : Polyline
+    - length : double
     - lanes : int
+    - category : QString
     - condition : Condition
     - blocked : bool
     + recordAccident()
@@ -61,6 +65,8 @@ package "models" {
     - incidentId : QString
     - departedAt : SimTime
     - eta : SimTime
+    - speedFactor : double
+    + baseSpeed() : double {virtual}
     + speed() : double
     + positionAt(minutes : double) : Point2D
     + dispatch(incidentId, route, now)
@@ -82,6 +88,8 @@ package "models" {
 
   class City {
     - name : QString
+    - bounds : Rect2D
+    - frame : LocalFrame
     + addEntity(e : unique_ptr<CityEntity>) : CityEntity&
     + find(id : QString) : CityEntity*
     + find(p : Point2D) : const CityEntity*
@@ -90,6 +98,7 @@ package "models" {
     + all<T>() : vector<const T*>
     + addIncident(i : Incident)
     + openIncidentOn(id : QString) : const Incident*
+    + isImported() : bool
     + {static} createDefault() : City
   }
 
@@ -108,10 +117,34 @@ package "models" {
   class RoadNetwork {
     - nodes : vector<Point2D>
     - edges : vector<Edge>
+    - grid : QHash<qint64, vector<int>>
     + route(from, to : Point2D) : Route
     + snap(p : Point2D) : Point2D
     + connectedRoads(id : QString) : QStringList
+    + components() : vector<QStringList>
     - shortestPath(start, goal) : vector<int>
+  }
+
+  class LocalFrame {
+    - reference : Point2D
+    - geographic : bool
+    - crsName : QString
+    - anchor : Point2D
+    + {static} UnitsPerMetre : const double
+    + toWorld(source : Point2D) : Point2D
+    + toSource(world : Point2D) : Point2D
+    + describe(world : Point2D) : QString
+    + metresPerUnit() : double
+  }
+
+  class Shapes <<free functions>> {
+    + pathLength(path : Polyline) : double
+    + projectOnPath(p, path) : Point2D
+    + pointAlong(path, along : double) : Point2D
+    + area(ring : Ring) : double
+    + pointInPolygon(p, ring) : bool
+    + interiorPoint(ring) : Point2D
+    + simplify(path, tolerance) : Polyline
   }
 
   class SimTime {
@@ -222,6 +255,119 @@ package "persistence" {
 }
 
 ' ======================================================================
+' GeoPackage import (src/geodata)
+' ======================================================================
+package "geodata" {
+  class GeoPackage {
+    - path : QString
+    - connection : QString
+    - layers : QList<LayerInfo>
+    + GeoPackage(path : QString)
+    + ~GeoPackage()
+    + layer(name : QString) : const LayerInfo*
+    + spatialRef(srsId : int) : SpatialRef
+    + distinctValues(layer, field, limit) : QList<ValueCount>
+    + readFeatures(layer, fields, sink : function<void(Feature&)>)
+  }
+
+  class LayerInfo <<struct>> {
+    + name : QString
+    + geometryType : QString
+    + srsId : int
+    + featureCount : qint64
+    + fields : QList<FieldInfo>
+    + isPolygonal() : bool
+    + isLinear() : bool
+  }
+
+  class WkbReader {
+    - data : const QByteArray&
+    - pos : int
+    - littleEndian : bool
+    + {static} parseGeoPackage(blob : QByteArray) : GeometryParts
+    + readGeometry(out : GeometryParts&, depth : int)
+    - read<T>() : T
+  }
+
+  class GeometryParts <<struct>> {
+    + lines : vector<Polyline>
+    + polygons : vector<vector<Ring>>
+  }
+
+  enum MapRole {
+    Default
+    Residential
+    Commercial
+    Office
+    Hospital
+    FireStation
+    Depot
+    PowerUtility
+    WaterUtility
+    TelecomUtility
+    Exclude
+  }
+
+  class MapImportSettings <<struct>> {
+    + buildingLayer : QString
+    + roadLayer : QString
+    + typeFields : QStringList
+    + valueRoles : QHash<QString, MapRole>
+    + defaultRole : MapRole
+    + excludedRoadClasses : QStringList
+    + customReference : bool
+    + reference : Point2D
+    + maxBuildings : int
+    + maxRoads : int
+    + roleOf(field, value : QString) : MapRole
+  }
+
+  class MapImporter {
+    + {static} suggest(gpkg, buildingLayer, roadLayer) : MapImportSettings
+    + {static} suggestRole(field, value : QString) : MapRole
+    + {static} isNonDrivable(roadClass : QString) : bool
+    + {static} run(settings : MapImportSettings) : ImportResult
+  }
+
+  class ImportResult <<struct>> {
+    + city : City
+    + report : ImportReport
+  }
+
+  class ImportReport <<struct>> {
+    + buildingsKept : int
+    + roadsKept : int
+    + roadsDisconnected : int
+    + speedFactor : double
+    + roles : QMap<QString, int>
+    + notes : QStringList
+  }
+}
+
+' ======================================================================
+' 3D meshes for imported shapes (src/rendering) - QML types
+' ======================================================================
+package "rendering" {
+  class FootprintGeometry <<QQuick3DGeometry, QML_ELEMENT>> {
+    - outline : QVariantList
+    - height : float
+    - wallTile : float
+    - rebuild()
+  }
+  class RoadGeometry <<QQuick3DGeometry, QML_ELEMENT>> {
+    - path : QVariantList
+    - roadWidth : float
+    - joints : bool
+    - rebuild()
+  }
+  class MeshBuilder {
+    + vertex(p, n, uv) : quint32
+    + triangle(a, b, c : quint32)
+    + apply(g : QQuick3DGeometry&)
+  }
+}
+
+' ======================================================================
 ' Presentation bridge (src/controllers) - used by the QML layer
 ' ======================================================================
 package "controllers" {
@@ -246,6 +392,15 @@ package "controllers" {
     + get(row : int) : QVariantMap
   }
 
+  class MapImportController <<QObject>> {
+    - busy : bool
+    + inspect(file : QUrl) : QVariantMap
+    + suggestFor(path, buildingLayer, roadLayer) : QVariantMap
+    + fieldValues(path, layer, field) : QVariantList
+    + start(settings : QVariantMap)
+    <<signal>> finished(ok, message, report)
+  }
+
   class EntityPresenter {
     + {static} buildingRow(b, city) : QVariantMap
     + {static} vehicleRow(v, minutes) : QVariantMap
@@ -256,6 +411,7 @@ package "controllers" {
     + trees : QVariantList
     + lamps : QVariantList
     + {static} build(city : const City&) : CityScenery
+    + {static} buildImported(city : const City&) : CityScenery
   }
 }
 
@@ -308,5 +464,24 @@ SimulationController "1" *-- "5" MapListModel : buildings, roads,\nvehicles, inc
 SimulationController ..> EntityPresenter
 SimulationController ..> CityScenery
 SimulationController ..> ScenarioRepository : save / load
+SimulationController "1" *-- "1" MapImportController
+MapImportController ..> MapImporter : run() on a\nworker thread
+MapImportController ..> SimulationController : loadImportedCity()
 
+City "1" *-- "1" LocalFrame
+Road ..> Shapes
+Building ..> Shapes
+MapImporter ..> GeoPackage : reads >
+MapImporter ..> MapImportSettings
+MapImportSettings ..> MapRole
+MapImporter ..> ImportResult : creates >
+ImportResult "1" *-- "1" City
+ImportResult "1" *-- "1" ImportReport
+MapImporter ..> LocalFrame : creates >
+MapImporter ..> RoadNetwork : components()
+GeoPackage "1" *-- "0..*" LayerInfo
+GeoPackage ..> WkbReader : decodes blobs
+WkbReader ..> GeometryParts : fills >
+FootprintGeometry ..> MeshBuilder
+RoadGeometry ..> MeshBuilder
 @enduml

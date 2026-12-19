@@ -22,6 +22,11 @@ public:
     const QString& name() const { return m_name; }
     Point2D position() const { return m_position; }
 
+    // Where an imported entity came from, e.g. "amenity=hospital (feature 12)".
+    // Empty for the built-in city.
+    const QString& sourceInfo() const { return m_source; }
+    void setSourceInfo(QString info) { m_source = std::move(info); }
+
     // --- interface every concrete entity must provide -------------------
     virtual EntityKind kind() const = 0;
     virtual QString typeLabel() const = 0;        // e.g. "Hospital", "Fire Truck"
@@ -50,9 +55,12 @@ protected:
     void setPosition(const Point2D& p) { m_position = p; }
 
 private:
+    static std::unique_ptr<CityEntity> create(const QJsonObject& obj); // picks the derived class
+
     QString m_id;
     QString m_name;
     Point2D m_position;
+    QString m_source;
 
     static int s_liveCount;
 };

@@ -10,6 +10,12 @@ UtilityFacility::UtilityFacility(QString id, QString name, ServiceType service,
 {
 }
 
+UtilityFacility::UtilityFacility(QString id, QString name, ServiceType service, Ring outline, int serviceRadius)
+    : Building(std::move(id), std::move(name), BuildingType::Utility, std::move(outline), 1),
+      m_service(service), m_serviceRadius(serviceRadius)
+{
+}
+
 QString UtilityFacility::typeLabel() const
 {
     return QStringLiteral("%1 Utility").arg(toString(m_service));
@@ -66,12 +72,20 @@ QJsonObject UtilityFacility::toJson() const
 
 std::unique_ptr<UtilityFacility> UtilityFacility::fromJson(const QJsonObject& o)
 {
-    auto u = std::make_unique<UtilityFacility>(
-        o.value(QStringLiteral("id")).toString(), o.value(QStringLiteral("name")).toString(),
-        serviceTypeFromString(o.value(QStringLiteral("service")).toString()),
-        Rect2D(o.value(QStringLiteral("left")).toDouble(), o.value(QStringLiteral("top")).toDouble(),
-               o.value(QStringLiteral("width")).toDouble(), o.value(QStringLiteral("height")).toDouble()),
-        o.value(QStringLiteral("serviceRadius")).toInt(200));
+    const QString id = o.value(QStringLiteral("id")).toString();
+    const QString name = o.value(QStringLiteral("name")).toString();
+    const ServiceType service = serviceTypeFromString(o.value(QStringLiteral("service")).toString());
+    const int radius = o.value(QStringLiteral("serviceRadius")).toInt(200);
+    Ring outline = readOutline(o);
+    std::unique_ptr<UtilityFacility> u =
+        outline.empty()
+            ? std::make_unique<UtilityFacility>(id, name, service,
+                                                Rect2D(o.value(QStringLiteral("left")).toDouble(),
+                                                       o.value(QStringLiteral("top")).toDouble(),
+                                                       o.value(QStringLiteral("width")).toDouble(),
+                                                       o.value(QStringLiteral("height")).toDouble()),
+                                                radius)
+            : std::make_unique<UtilityFacility>(id, name, service, std::move(outline), radius);
     u->restoreState(conditionFromString(o.value(QStringLiteral("condition")).toString(QStringLiteral("Normal"))),
                     o.value(QStringLiteral("integrity")).toInt(100));
     return u;

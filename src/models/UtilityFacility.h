@@ -11,6 +11,7 @@ class UtilityFacility : public Building {
 public:
     UtilityFacility(QString id, QString name, ServiceType service, const Rect2D& footprint,
                     int serviceRadius);
+    UtilityFacility(QString id, QString name, ServiceType service, Ring outline, int serviceRadius);
 
     QString typeLabel() const override;
     QString statusSummary() const override;

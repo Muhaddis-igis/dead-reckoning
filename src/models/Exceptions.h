@@ -37,4 +37,10 @@ public:
     using SimulationError::SimulationError;
 };
 
+// A map file (GeoPackage) could not be read or does not fit the import settings.
+class GeoDataError : public PersistenceError {
+public:
+    using PersistenceError::PersistenceError;
+};
+
 } // namespace dr

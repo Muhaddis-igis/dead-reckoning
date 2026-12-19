@@ -4,6 +4,7 @@
 #include "models/Building.h"
 #include "models/City.h"
 #include "models/Road.h"
+#include "models/Shapes.h"
 
 #include <QSet>
 #include <algorithm>
@@ -47,7 +48,10 @@ bool insideAnyBuilding(const City& city, double x, double y, double margin)
 
 CityScenery CityScenery::build(const City& city)
 {
+    if (city.isImported())
+        return buildImported(city);
     CityScenery s;
+    s.ground = {{QStringLiteral("w"), 4000.0}, {QStringLiteral("d"), 4000.0}};
     QList<double> xs, ys;
     double halfRoad = 0.0;
     QList<Point2D> nodes;
@@ -168,4 +172,77 @@ CityScenery CityScenery::build(const City& city)
     return s;
 }
 
+
+CityScenery CityScenery::buildImported(const City& city)
+{
+    CityScenery s;
+    const Rect2D& b = city.bounds();
+    s.land = rect(b.x(), b.y(), b.width(), b.height());
+    const double size = std::max(4000.0, 1.6 * std::max(b.width(), b.height()));
+    s.ground = {{QStringLiteral("w"), size}, {QStringLiteral("d"), size}};
+
+    const auto roads = city.all<Road>();
+    std::vector<Rect2D> roadBoxes;
+    for (const Road* r : roads)
+        roadBoxes.push_back(boundsOf(r->path()));
+    const auto buildings = city.all<Building>();
+    auto blocked = [&](const Point2D& p, double margin) {
+        for (const Building* bd : buildings) {
+            const Rect2D& f = bd->footprint();
+            if (p.x() > f.x() - margin && p.x() < f.x() + f.width() + margin && p.y() > f.y() - margin
+                && p.y() < f.y() + f.height() + margin && (bd->contains(p) || distanceToRing(p, bd->outline()) < margin))
+                return true;
+        }
+        for (std::size_t i = 0; i < roads.size(); ++i) {
+            const Rect2D& rb = roadBoxes[i];
+            const double m = roads[i]->width() / 2.0 + margin;
+            if (p.x() > rb.x() - m && p.x() < rb.x() + rb.width() + m && p.y() > rb.y() - m
+                && p.y() < rb.y() + rb.height() + m && distanceToPath(p, roads[i]->path()) < m)
+                return true;
+        }
+        return false;
+    };
+
+    // Candidate positions along both sides of every road.
+    QVariantList lamps, trees;
+    int seed = 7;
+    for (const Road* r : roads) {
+        const Polyline& path = r->path();
+        const double half = r->width() / 2.0;
+        int k = 0;
+        for (double t = 30.0; t < r->length() - 20.0; t += 110.0, ++k) {
+            const Point2D p = pointAlong(path, t);
+            const Point2D q = pointAlong(path, std::min(r->length(), t + 1.0));
+            const double len = std::max(1e-6, distance(p, q));
+            const Point2D dir = (q - p) * (1.0 / len);
+            const Point2D normal(-dir.y(), dir.x());
+            const double side = (k % 2 == 0) ? 1.0 : -1.0;
+            const double angle = std::atan2(dir.y(), dir.x()) * 57.29577951308232;
+            const Point2D lp = p + normal * (side * (half + 7.0));
+            if (!blocked(lp, 2.0))
+                lamps << point(lp.x(), lp.y(), angle + (side > 0 ? -90.0 : 90.0));
+            for (double ts : {-1.0, 1.0}) {
+                const Point2D tp = pointAlong(path, t + 55.0) + normal * (ts * (half + 15.0 + 6.0 * hashNoise(++seed)));
+                if (hashNoise(++seed) > 0.35 && !blocked(tp, 5.0)) {
+                    QVariantMap m = point(tp.x(), tp.y());
+                    m[QStringLiteral("scale")] = 0.8 + 0.5 * hashNoise(seed * 3);
+                    m[QStringLiteral("tone")] = int(hashNoise(seed * 5) * 3.0);
+                    trees << m;
+                }
+            }
+        }
+    }
+    // Keep the scene light: an even selection when there are too many.
+    auto thin = [](const QVariantList& in, int limit) {
+        if (in.size() <= limit)
+            return in;
+        QVariantList out;
+        for (int i = 0; i < limit; ++i)
+            out << in.at(int(qint64(i) * in.size() / limit));
+        return out;
+    };
+    s.lamps = thin(lamps, 180);
+    s.trees = thin(trees, 360);
+    return s;
+}
 } // namespace dr::ui

@@ -139,6 +139,8 @@ QJsonObject Vehicle::toJson() const
     o[QStringLiteral("route")] = route;
     o[QStringLiteral("departedAt")] = m_departedAt.totalMinutes();
     o[QStringLiteral("eta")] = m_eta.totalMinutes();
+    if (m_speedFactor != 1.0)
+        o[QStringLiteral("speedFactor")] = m_speedFactor;
     return o;
 }
 
@@ -155,6 +157,7 @@ void Vehicle::readVehicleState(const QJsonObject& o)
     }
     m_departedAt = SimTime(o.value(QStringLiteral("departedAt")).toInt());
     m_eta = SimTime(o.value(QStringLiteral("eta")).toInt());
+    setSpeedFactor(o.value(QStringLiteral("speedFactor")).toDouble(1.0));
     setPosition(Point2D(o.value(QStringLiteral("x")).toDouble(m_home.x()),
                         o.value(QStringLiteral("y")).toDouble(m_home.y())));
 }

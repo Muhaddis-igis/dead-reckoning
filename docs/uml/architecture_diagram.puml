@@ -8,13 +8,16 @@ package "Presentation layer  (QML · Qt Quick · Qt Quick 3D · Qt Quick Control
   component "CityScene.qml\nView3D · OrbitRig · picking" as Scene
   component "BuildingNode · RoadNode · VehicleNode\nFire / Accident / Failure effects\n(ParticleSystem3D)" as Nodes
   component "Theme.qml (singleton)\nMapMarker · GlassPanel · Toast" as Theme
+  component "ImportDialog.qml\nlayers · roles · roads · result" as Dialog
 }
 
-package "Bridge layer  (src/controllers, C++ exposed to QML)" as B {
+package "Bridge layer  (src/controllers, src/rendering: C++ exposed to QML)" as B {
   component "SimulationController\nQ_PROPERTY · Q_INVOKABLE · signals" as Ctrl
   component "MapListModel x5\n(QAbstractListModel)" as Models
   component "EntityPresenter\n(domain -> QVariantMap)" as Pres
   component "CityScenery\n(decorative props)" as Scen
+  component "MapImportController\nQtConcurrent · QFutureWatcher" as ImpCtrl
+  component "FootprintGeometry · RoadGeometry\n(QQuick3DGeometry meshes)" as Geo
 }
 
 package "Simulation core  (C++17, no Qt GUI dependency)" as C {
@@ -27,13 +30,17 @@ package "Domain model  (src/models, src/events)" as D {
   component "City\nCityEntity hierarchy · Incident" as City
   component "Event hierarchy\n(7 concrete events)" as Events
   component "RoadNetwork\nDijkstra routing" as Net
+  component "LocalFrame · Shapes\nlocal metres · polylines · rings" as Frame
 }
 
-package "Data layer  (src/persistence)" as Dl {
+package "Data layer  (src/persistence, src/geodata)" as Dl {
   component "ScenarioRepository\nQJsonDocument · QtConcurrent" as Repo
+  component "MapImporter\nroles · clipping · junctions" as Importer
+  component "GeoPackage · WkbReader\nQt SQL (QSQLITE, read-only)" as Gpkg
 }
 
 database "scenario.json\n(initial city + events + clock)" as File
+database "map.gpkg\n(SQLite: buildings, roads)" as GpkgFile
 folder "qrc resources\nassets/textures · assets/effects" as Assets
 
 Main --> Panels
@@ -63,5 +70,17 @@ Events --> Net : route units
 Ctrl --> Repo : save / load
 Repo --> Engine : restore() (friend)
 Repo --> File : read / write
+
+Main --> Dialog
+Dialog --> ImpCtrl : inspect / start
+Nodes ..> Geo : outlines, paths
+Ctrl *-- ImpCtrl
+ImpCtrl --> Importer : run() (worker)
+Importer --> Gpkg
+Gpkg --> GpkgFile : SQL queries
+Importer --> Frame : to local metres
+Importer --> City : builds
+City ..> Frame
+ImpCtrl --> Ctrl : loadImportedCity()
 
 @enduml

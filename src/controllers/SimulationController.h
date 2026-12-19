@@ -4,6 +4,7 @@
 // 3D scene and panels, and turns user requests into engine calls. Rule
 // violations (exceptions) become an errorOccurred() signal for the UI.
 
+#include "controllers/MapImportController.h"
 #include "controllers/MapListModel.h"
 #include "simulation/SimulationEngine.h"
 
@@ -27,6 +28,10 @@ class SimulationController : public QObject {
     Q_PROPERTY(dr::ui::MapListModel* incidents READ incidents CONSTANT)
     Q_PROPERTY(dr::ui::MapListModel* history READ history CONSTANT)
     Q_PROPERTY(QVariantMap scenery READ scenery NOTIFY sceneryChanged)
+    // Extent of the current city in scene units plus map information:
+    // {cx, cz, width, height, imported, name, crs, reference}
+    Q_PROPERTY(QVariantMap world READ world NOTIFY sceneryChanged)
+    Q_PROPERTY(dr::ui::MapImportController* mapImport READ mapImport CONSTANT)
 
     Q_PROPERTY(QString clockText READ clockText NOTIFY clockChanged)
     Q_PROPERTY(QString liveClockText READ liveClockText NOTIFY clockChanged)
@@ -50,6 +55,8 @@ public:
     MapListModel* incidents() { return &m_incidents; }
     MapListModel* history() { return &m_history; }
     QVariantMap scenery() const { return m_scenery; }
+    QVariantMap world() const;
+    MapImportController* mapImport() { return &m_mapImport; }
 
     QString clockText() const;
     QString liveClockText() const;
@@ -68,6 +75,9 @@ public:
 
     SimulationEngine& engine() { return m_engine; }
 
+    // Starts a new scenario on an imported city (called by MapImportController).
+    void loadImportedCity(City city, const QString& sourceFile);
+
     // --- requests from QML (return false and emit errorOccurred on failure) ---
     Q_INVOKABLE void select(const QString& id);
     Q_INVOKABLE QVariantMap targetCheck(int incidentType, const QString& targetId) const;
@@ -77,7 +87,7 @@ public:
     Q_INVOKABLE bool resolve(const QString& incidentId);
     Q_INVOKABLE bool reconstruct(int eventIndex);
     Q_INVOKABLE void returnToLatest();
-    Q_INVOKABLE void newScenario();
+    Q_INVOKABLE void newScenario(); // built-in city
     Q_INVOKABLE void saveScenario(const QUrl& file);
     Q_INVOKABLE bool loadScenario(const QUrl& file);
     Q_INVOKABLE QVariantMap scenePositionOf(const QString& id) const;
@@ -105,6 +115,7 @@ private:
     double displayMinutes() const;
 
     SimulationEngine m_engine;
+    MapImportController m_mapImport;
     MapListModel m_buildings;
     MapListModel m_roads;
     MapListModel m_vehicles;

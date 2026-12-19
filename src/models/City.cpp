@@ -11,7 +11,8 @@ namespace dr {
 
 City::City(QString name) : m_name(std::move(name)) {}
 
-City::City(const City& other) : m_name(other.m_name), m_incidents(other.m_incidents)
+City::City(const City& other)
+    : m_name(other.m_name), m_bounds(other.m_bounds), m_frame(other.m_frame), m_incidents(other.m_incidents)
 {
     m_entities.reserve(other.m_entities.size());
     for (const auto& e : other.m_entities)
@@ -125,6 +126,9 @@ QJsonObject City::toJson() const
 
     QJsonObject o;
     o[QStringLiteral("name")] = m_name;
+    o[QStringLiteral("bounds")] = QJsonArray{m_bounds.x(), m_bounds.y(), m_bounds.width(), m_bounds.height()};
+    if (m_frame.isValid())
+        o[QStringLiteral("frame")] = m_frame.toJson();
     o[QStringLiteral("entities")] = entities;
     o[QStringLiteral("incidents")] = incidents;
     return o;
@@ -135,6 +139,10 @@ City City::fromJson(const QJsonObject& o)
     if (!o.value(QStringLiteral("entities")).isArray())
         throw PersistenceError(QStringLiteral("City data has no 'entities' array"));
     City city(o.value(QStringLiteral("name")).toString(QStringLiteral("Loaded City")));
+    const QJsonArray b = o.value(QStringLiteral("bounds")).toArray();
+    if (b.size() == 4)
+        city.m_bounds = Rect2D(b.at(0).toDouble(), b.at(1).toDouble(), b.at(2).toDouble(), b.at(3).toDouble());
+    city.m_frame = LocalFrame::fromJson(o.value(QStringLiteral("frame")).toObject());
     for (const auto& v : o.value(QStringLiteral("entities")).toArray())
         city.addEntity(CityEntity::fromJson(v.toObject()));
     for (const auto& v : o.value(QStringLiteral("incidents")).toArray())

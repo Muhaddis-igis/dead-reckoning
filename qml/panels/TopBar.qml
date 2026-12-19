@@ -8,6 +8,7 @@ GlassPanel {
     id: bar
     required property SimulationController controller
     signal newRequested()
+    signal importRequested()
     signal openRequested()
     signal saveRequested()
     signal overviewRequested()
@@ -104,7 +105,8 @@ GlassPanel {
         }
         DrButton { text: "Overview"; Layout.preferredWidth: 84; onClicked: bar.overviewRequested() }
         Rectangle { width: 1; Layout.preferredHeight: 30; color: Theme.line }
-        DrButton { text: "New"; Layout.preferredWidth: 56; onClicked: bar.newRequested() }
+        DrButton { text: "Built-in"; Layout.preferredWidth: 70; onClicked: bar.newRequested() }
+        DrButton { text: "Custom map"; checkedLook: bar.controller.world.imported === true; Layout.preferredWidth: 96; onClicked: bar.importRequested() }
         DrButton { text: "Load"; Layout.preferredWidth: 60; onClicked: bar.openRequested() }
         DrButton { text: "Save"; style: "accent"; Layout.preferredWidth: 60; onClicked: bar.saveRequested() }
         Column {

@@ -14,17 +14,38 @@ Node {
         source: "#Rectangle"
         eulerRotation.x: -90
         y: -0.2
-        scale: Qt.vector3d(40, 40, 1)
+        scale: s.scenery.ground ? Qt.vector3d(s.scenery.ground.w / 100, s.scenery.ground.d / 100, 1) : Qt.vector3d(40, 40, 1)
         materials: PrincipledMaterial { baseColor: "#0d1726"; roughness: 1.0 }
     }
+    // Imported map: a slightly lighter plate over the mapped area.
     Model {
-        visible: s.scenery.water !== undefined
+        visible: s.scenery.land !== undefined && s.scenery.land.w !== undefined
         source: "#Rectangle"
         eulerRotation.x: -90
-        x: s.scenery.water ? s.scenery.water.x : 0
-        z: s.scenery.water ? s.scenery.water.z : 0
+        x: visible ? s.scenery.land.x : 0
+        z: visible ? s.scenery.land.z : 0
+        y: 0.2
+        scale: visible ? Qt.vector3d(s.scenery.land.w / 100, s.scenery.land.d / 100, 1) : Qt.vector3d(1, 1, 1)
+        materials: PrincipledMaterial {
+            baseColor: "#1b2635"
+            baseColorMap: Texture {
+                source: Theme.texture("sidewalk.png")
+                scaleU: visible ? s.scenery.land.w / 140 : 1
+                scaleV: visible ? s.scenery.land.d / 140 : 1
+                tilingModeHorizontal: Texture.Repeat
+                tilingModeVertical: Texture.Repeat
+            }
+            roughness: 1.0
+        }
+    }
+    Model {
+        visible: s.scenery.water !== undefined && s.scenery.water.w !== undefined
+        source: "#Rectangle"
+        eulerRotation.x: -90
+        x: visible ? s.scenery.water.x : 0
+        z: visible ? s.scenery.water.z : 0
         y: -0.1
-        scale: s.scenery.water ? Qt.vector3d(s.scenery.water.w / 100, s.scenery.water.d / 100, 1) : Qt.vector3d(1, 1, 1)
+        scale: visible ? Qt.vector3d(s.scenery.water.w / 100, s.scenery.water.d / 100, 1) : Qt.vector3d(1, 1, 1)
         materials: PrincipledMaterial {
             baseColor: "#1d3d63"
             baseColorMap: Texture {

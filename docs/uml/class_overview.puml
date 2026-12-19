@@ -35,6 +35,14 @@ class ScenarioRepository
 class SimulationController
 class MapListModel
 class RoadNetwork
+class LocalFrame
+class GeoPackage
+class WkbReader
+class MapImporter
+class MapImportSettings
+class MapImportController
+class FootprintGeometry
+class RoadGeometry
 
 SimulationController "1" *-- "1" SimulationEngine
 SimulationController "1" *-- "5" MapListModel
@@ -71,4 +79,15 @@ Event <|-- ResolutionEvent
 Event <|-- ReturnEvent
 Event ..> City : apply()
 DispatchEvent ..> RoadNetwork
+
+City "1" *-- "1" LocalFrame
+SimulationController "1" *-- "1" MapImportController
+MapImportController ..> MapImporter
+MapImporter ..> MapImportSettings
+MapImporter ..> GeoPackage
+GeoPackage ..> WkbReader
+MapImporter ..> City : builds
+MapImporter ..> LocalFrame
+FootprintGeometry ..> Building : outline
+RoadGeometry ..> Road : path
 @enduml

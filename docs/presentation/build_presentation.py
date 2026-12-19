@@ -44,7 +44,7 @@ MONO = "Consolas"
 W_IN, H_IN = 13.333, 7.5
 PX_W, PX_H = 1920, 1080
 
-TOTAL_MAIN = 10
+TOTAL_MAIN = 11
 
 
 def rgb(key, a=255):
@@ -262,6 +262,11 @@ def picture(slide, path, x, y, w=None, h=None, border=DEEP):
     return pic
 
 
+def aspect(path):
+    with Image.open(path) as im:
+        return im.width / im.height
+
+
 def background(slide, path):
     slide.shapes.add_picture(str(path), 0, 0, prs.slide_width, prs.slide_height)
 
@@ -377,6 +382,7 @@ def slide_problem():
         "Rebuild any earlier state by replaying events",
         "Show it all in an interactive 3D city (Qt Quick 3D)",
         "Save and load scenarios as JSON",
+        "Build the same city from a real GeoPackage map",
     ], size=14)
 
 
@@ -394,8 +400,8 @@ def slide_gis():
          "Buildings have footprints and floors, roads are segments with lanes. Clicking the 3D city "
          "is a spatial query: which feature is here?", CYAN),
         ("NETWORK", "Roads form a graph",
-         "17 road segments meet at 12 intersections. Units take the shortest path; a blocked road "
-         "costs six times more, so traffic routes around it.", CYAN),
+         "In the built-in city 17 roads meet at 12 intersections. Units take the shortest path; a blocked "
+         "road costs six times more, so traffic routes around it.", CYAN),
         ("PROXIMITY", "Bases and service areas",
          "Each unit starts from its home base building. A failed power substation takes its 260 m "
          "service radius offline, drawn on the ground.", ORANGE),
@@ -411,7 +417,7 @@ def slide_gis():
         text(s, x + 0.2, y + 0.16, w - 0.4, 0.3, k, size=11, color=c, bold=True, font=MONO)
         text(s, x + 0.2, y + 0.43, w - 0.4, 0.35, t, size=14, bold=True)
         text(s, x + 0.2, y + 0.8, w - 0.4, 0.95, body, size=11, color=SOFT, spacing=1.05)
-    text(s, 8.2, 6.35, 4.5, 0.5, "Educational model: no real GIS data. The concepts, not the dataset, are the point.",
+    text(s, 8.2, 6.35, 4.5, 0.5, "Built-in district, or real footprints and streets imported from a GeoPackage.",
          size=10, color=STEEL, align=PP_ALIGN.RIGHT)
 
 
@@ -427,35 +433,39 @@ def slide_solution():
         ("Event history", "Every change recorded in order with time, type, entity and description", CYAN),
         ("Reconstruction", "Pick an event and see the city exactly as it was", ORANGE),
         ("Persistence", "Scenarios saved and loaded as JSON on a worker thread", CYAN),
+        ("Custom maps", "GeoPackage buildings and roads become the same 3D city", ORANGE),
     ]
     y = 1.72
     for t, body, c in feats:
-        rect(s, 8.5, y + 0.04, 0.06, 0.58, c)
+        rect(s, 8.5, y + 0.04, 0.06, 0.52, c)
         text(s, 8.7, y, 4.0, 0.3, t, size=14, bold=True, color=MIST)
-        text(s, 8.7, y + 0.3, 4.0, 0.45, body, size=11, color=SOFT, spacing=1.0)
-        y += 0.8
+        text(s, 8.7, y + 0.28, 4.0, 0.4, body, size=11, color=SOFT, spacing=1.0)
+        y += 0.7
 
 
 def slide_architecture():
     s = content_slide("System architecture", "Five layers, one direction of control")
-    picture(s, UML / "architecture_diagram.png", 0.62, 1.68, h=5.2)
-    x = 0.62 + 5.2 * 2359 / 1767 + 0.3
+    pw = 8.45
+    ph = pw / aspect(UML / "architecture_diagram.png")
+    picture(s, UML / "architecture_diagram.png", 0.62, 1.68 + (5.2 - ph) / 2, w=pw)
+    x = 0.62 + pw + 0.2
     w = 12.71 - x
     panel(s, x, 1.68, w, 5.2, CYAN, "How the layers talk")
     bullets(s, x + 0.2, 2.2, w - 0.35, 4.6, [
         [("QML", MIST, True), (" draws the city and panels and never touches domain classes.", SOFT, False)],
         [("SimulationController", MIST, True), (" exposes list models, properties and Q_INVOKABLE requests.", SOFT, False)],
         [("SimulationEngine", MIST, True), (" is the only writer of state; every change is an Event.", SOFT, False)],
-        [("Domain model", MIST, True), (" (dr_core) needs only Qt Core, so 61 tests run without a GUI.", SOFT, False)],
+        [("Domain model", MIST, True), (" (dr_core) needs no GUI module, so 111 checks run headless.", SOFT, False)],
+        [("MapImporter", MIST, True), (" reads GeoPackage layers through Qt SQL on a worker thread.", SOFT, False)],
         [("ScenarioRepository", MIST, True), (" writes JSON through QSaveFile and QtConcurrent.", SOFT, False)],
-    ], size=12, gap=7)
+    ], size=11, gap=6)
 
 
 def slide_oop():
     s = content_slide("Object-oriented design", "Hierarchies that carry real behaviour")
     iw = 10.2
     picture(s, UML / "class_overview.png", 0.62 + (12.08 - iw) / 2, 1.62, w=iw)
-    y = 1.62 + iw * 1301 / 3341 + 0.14
+    y = 1.62 + iw / aspect(UML / "class_overview.png") + 0.14
     items = [
         ("ABSTRACTION", "CityEntity, Vehicle, EmergencyVehicle, Event and IncidentEvent are abstract interfaces.", CYAN),
         ("ENCAPSULATION", "State is private; a Building changes only via ignite(), extinguish(), applyDamage().", CYAN),
@@ -528,6 +538,31 @@ def slide_reconstruction():
          "change it. Movement is computed from route and time, so replay is exact.", size=10, color=SOFT)
 
 
+def slide_custom_map():
+    s = content_slide("Custom maps", "Real buildings and streets from a GeoPackage")
+    big = 7.6
+    picture(s, SHOTS / "map_03_dispatch.jpg", 0.62, 1.68, w=big)
+    caption(s, 0.62, 1.68 + big / 1.702 + 0.05, big, "Real capture.",
+            "NUST H-12 from OpenStreetMap: 121 buildings, 401 road sections, a fire and two units en route.")
+    x, w = 8.45, 4.25
+    h = w / 1.702
+    picture(s, SHOTS / "map_07_import_step2.jpg", x, 1.68, w=w)
+    caption(s, x, 1.68 + h + 0.04, w, "Import dialog.", "Field values mapped to simulation roles.")
+    steps = [
+        ("Read", "Qt SQL reads the .gpkg, WkbReader decodes geometry"),
+        ("Place", "LocalFrame: metres around a reference point"),
+        ("Classify", "field = value \u2192 role, e.g. amenity = hospital"),
+        ("Connect", "Split at junctions, keep the largest network"),
+    ]
+    y = 1.68 + h + 0.42
+    for i, (k, body) in enumerate(steps):
+        c = ORANGE if i == 2 else CYAN
+        rect(s, x, y + 0.04, 0.06, 0.46, c)
+        text(s, x + 0.18, y, w - 0.2, 0.28, k, size=13, bold=True, color=MIST)
+        text(s, x + 0.18, y + 0.27, w - 0.2, 0.28, body, size=10, color=SOFT, spacing=1.0)
+        y += 0.54
+
+
 def slide_demo():
     s = content_slide("Demonstration", "The running application")
     big = 7.9
@@ -559,12 +594,13 @@ def slide_conclusion():
         "Three incident types with visible 3D effects",
         "Road-network dispatch and a full unit lifecycle",
         "Event history and replay-based reconstruction",
-        "JSON save / load, 61 passing core checks",
+        "GeoPackage import: real footprints and streets",
+        "JSON save / load, 111 passing core checks",
         "UML class, use-case and architecture diagrams",
-    ], size=12, gap=5)
+    ], size=12, gap=4)
     panel(s, 4.95, 1.75, 4.15, 3.45, ORANGE, "Future work")
     bullets(s, 5.15, 2.28, 3.8, 2.85, [
-        "Import real building and road layers (GeoJSON / shapefile)",
+        "Shapefile / GeoJSON import, courtyards (polygon holes)",
         "Fire spread to neighbouring buildings over time",
         "Traffic-aware travel times and incident priorities",
         "Automatic dispatch suggestions from distance and role",
@@ -579,8 +615,8 @@ def slide_conclusion():
 COVERAGE = [
     ("Course outline topic", "Where it appears in DEAD RECKONING"),
     ("Pointers", "unique_ptr ownership, shared_ptr log entries, observer pointers from City::find(), dynamic_cast"),
-    ("Classes and objects", "About 40 classes across models, events, simulation, persistence and controllers"),
-    ("Constructors and destructors", "Protected base constructors, copy constructors, virtual ~CityEntity() with live counter"),
+    ("Classes and objects", "About 60 classes and structs across models, events, simulation, geodata, persistence, rendering and controllers"),
+    ("Constructors and destructors", "Protected base constructors, copy constructors, virtual ~CityEntity(), RAII GeoPackage connection"),
     ("Composition / aggregation", "City owns entities and incidents; SimulationEngine owns cities and EventLogger"),
     ("Objects as arguments / returned", "newScenario(City), Investigation::reconstructAt() returns City, route() returns Route"),
     ("const, this, static", "const getters and const City&, self-assignment check, static liveCount(), ScenarioStart"),
@@ -589,13 +625,13 @@ COVERAGE = [
     ("Inheritance", "CityEntity \u2192 Building \u2192 UtilityFacility; Vehicle \u2192 EmergencyVehicle \u2192 FireTruck"),
     ("Polymorphism, abstract classes", "Pure virtual interfaces, overrides, virtual clone(), template method apply()"),
     ("Function overloading", "toString() for 8 enums, City::find(id) / find(point), reconstructAt(index / time)"),
-    ("Templates", "OrderedLog<T>, City::findAs<T>(), City::all<T>(), parseEnum<>()"),
-    ("Exception handling", "SimulationError \u2192 InvalidTarget / InvalidOperation / Persistence, shown as UI messages"),
+    ("Templates", "OrderedLog<T>, City::findAs<T>(), City::all<T>(), parseEnum<>(), WkbReader::read<T>()"),
+    ("Exception handling", "SimulationError \u2192 InvalidTarget / InvalidOperation / Persistence \u2192 GeoData, shown as UI messages"),
     ("Event-driven programming", "Qt signals and slots, Q_PROPERTY notifications, QML mouse and key handlers, QTimer"),
-    ("File handling", "JSON scenarios via QJsonDocument, QFile and QSaveFile (atomic write)"),
-    ("Multithreading", "ScenarioRepository::saveAsync() with QtConcurrent::run and QFutureWatcher"),
+    ("File handling", "JSON scenarios via QJsonDocument, QFile and QSaveFile (atomic write); binary WKB geometry"),
+    ("Multithreading", "saveAsync() and the map import with QtConcurrent::run and QFutureWatcher"),
     ("Namespaces", "dr, dr::ui, anonymous namespaces for file-local helpers"),
-    ("Database handling", "Not used, by agreed scope: the JSON data layer stores scenarios"),
+    ("Database handling", "GeoPackage (SQLite) read with Qt SQL: metadata tables, PRAGMA table_info, value counts with COUNT(*) ... GROUP BY"),
 ]
 
 
@@ -649,6 +685,7 @@ def main():
     slide_oop()
     slide_workflows()
     slide_reconstruction()
+    slide_custom_map()
     slide_demo()
     slide_conclusion()
     slide_coverage()

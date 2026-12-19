@@ -38,7 +38,7 @@ public:
     ResponseRole roleFor(EventType t) const override;
     QString className() const override { return QStringLiteral("FireTruck"); }
     QChar markerLetter() const override { return QLatin1Char('F'); }
-    double speed() const override { return 60.0; }
+    double baseSpeed() const override { return 60.0; }
     std::unique_ptr<CityEntity> clone() const override;
 };
 
@@ -49,7 +49,7 @@ public:
     ResponseRole roleFor(EventType t) const override;
     QString className() const override { return QStringLiteral("Ambulance"); }
     QChar markerLetter() const override { return QLatin1Char('A'); }
-    double speed() const override { return 85.0; }
+    double baseSpeed() const override { return 85.0; }
     std::unique_ptr<CityEntity> clone() const override;
 };
 
@@ -60,7 +60,7 @@ public:
     ResponseRole roleFor(EventType t) const override;
     QString className() const override { return QStringLiteral("RepairCrew"); }
     QChar markerLetter() const override { return QLatin1Char('R'); }
-    double speed() const override { return 55.0; }
+    double baseSpeed() const override { return 55.0; }
     std::unique_ptr<CityEntity> clone() const override;
 };
 
