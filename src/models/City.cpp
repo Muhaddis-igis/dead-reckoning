@@ -11,11 +11,13 @@ namespace dr {
 
 City::City(QString name) : m_name(std::move(name)) {}
 
+// [CS-212: Constructors and destructors] deep-copy constructor
 City::City(const City& other)
     : m_name(other.m_name), m_bounds(other.m_bounds), m_frame(other.m_frame), m_incidents(other.m_incidents)
 {
     m_entities.reserve(other.m_entities.size());
     for (const auto& e : other.m_entities)
+        // [CS-212: Pointers] copying through a base-class pointer
         m_entities.push_back(e->clone()); // virtual constructor keeps the real type
 }
 

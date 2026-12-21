@@ -10,6 +10,7 @@ namespace dr {
 
 int CityEntity::s_liveCount = 0;
 
+// [CS-212: Constructors and destructors] constructor with member initialiser list; rejects an empty ID
 CityEntity::CityEntity(QString id, QString name, Point2D position)
     : m_id(std::move(id)), m_name(std::move(name)), m_position(position)
 {
@@ -26,6 +27,7 @@ CityEntity::CityEntity(const CityEntity& other)
 
 CityEntity& CityEntity::operator=(const CityEntity& other)
 {
+    // [CS-212: const, this and static] `this` guards against self-assignment
     if (this != &other) { // self-assignment guard using `this`
         m_id = other.m_id;
         m_name = other.m_name;
@@ -35,6 +37,7 @@ CityEntity& CityEntity::operator=(const CityEntity& other)
     return *this;
 }
 
+// [CS-212: Constructors and destructors] destructor keeps the live-object count correct
 CityEntity::~CityEntity()
 {
     --s_liveCount;

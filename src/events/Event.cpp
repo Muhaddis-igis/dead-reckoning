@@ -27,6 +27,7 @@ std::unique_ptr<Event> Event::fromJson(const QJsonObject& o)
     const QString vehicle = o.value(QStringLiteral("vehicle")).toString();
     const int severity = o.value(QStringLiteral("severity")).toInt(1);
 
+    // [CS-212: Flow control and composite data types] switch over an enum chooses the class to create
     switch (eventTypeFromString(o.value(QStringLiteral("type")).toString())) {
     case EventType::Fire:
         return std::make_unique<FireEvent>(seq, t, target, incident, severity);
@@ -60,6 +61,8 @@ void IncidentEvent::apply(City& city) const
     CityEntity& target = city[m_targetId]; // throws InvalidTargetError if unknown
 
     // Polymorphic check: each entity class decides which incidents it accepts.
+    // [CS-212: Polymorphism and abstract classes] virtual call through a base-class reference
+    // [CS-212: Exception handling] a rule violation throws
     if (!target.acceptsIncident(type()))
         throw InvalidTargetError(QStringLiteral("%1 (%2) cannot have a %3 incident in its current state")
                                      .arg(target.name(), target.typeLabel(), toString(type()).toLower()));
@@ -74,6 +77,7 @@ void IncidentEvent::apply(City& city) const
 QString IncidentEvent::describe(const City& city) const
 {
     const CityEntity* target = city.find(m_targetId);
+    // [CS-212: Arrays, strings and functions] array of C strings indexed by severity, QString::arg formatting
     static const char* sev[] = {"minor", "major", "critical"};
     return QStringLiteral("%1: %2 %3 at %4")
         .arg(m_incidentId, QLatin1String(sev[m_severity - 1]), effectText(),

@@ -8,6 +8,7 @@
 
 namespace dr {
 
+// [CS-212: Classes and objects] value class: private data, public interface
 class Point2D {
 public:
     constexpr Point2D() = default;
@@ -16,6 +17,7 @@ public:
     constexpr double x() const { return m_x; }
     constexpr double y() const { return m_y; }
 
+    // [CS-212: Operator overloading] vector arithmetic on points
     Point2D operator+(const Point2D& o) const { return {m_x + o.m_x, m_y + o.m_y}; }
     Point2D operator-(const Point2D& o) const { return {m_x - o.m_x, m_y - o.m_y}; }
     Point2D operator*(double k) const { return {m_x * k, m_y * k}; }
@@ -31,10 +33,12 @@ public:
     double length() const { return std::hypot(m_x, m_y); }
 
     // Friend functions: free functions with access to private members.
+    // [CS-212: Friend functions and friend classes] friend function reads the private coordinates
     friend double distance(const Point2D& a, const Point2D& b)
     {
         return std::hypot(a.m_x - b.m_x, a.m_y - b.m_y);
     }
+    // [CS-212: Friend functions and friend classes] friend output operator
     friend QDebug operator<<(QDebug dbg, const Point2D& p)
     {
         QDebugStateSaver saver(dbg);
@@ -70,6 +74,7 @@ private:
 };
 
 // Shortest distance from point p to the segment a-b (used for road picking).
+// [CS-212: Procedural programming] procedural helper: inputs in, result out
 inline double distanceToSegment(const Point2D& p, const Point2D& a, const Point2D& b)
 {
     const Point2D ab = b - a;

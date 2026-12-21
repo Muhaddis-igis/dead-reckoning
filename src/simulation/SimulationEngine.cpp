@@ -47,6 +47,7 @@ void SimulationEngine::record(std::unique_ptr<Event> event)
 {
     // Apply to a working copy first: if the rules reject the event, the
     // current city is left untouched (strong exception guarantee).
+    // [CS-212: Exception handling] strong guarantee: apply to a copy, keep it only if no exception was thrown
     City working(m_current);
     event->apply(working);
     m_current = std::move(working);

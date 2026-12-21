@@ -7,6 +7,7 @@
 
 namespace dr {
 
+// [CS-212: Exception handling] base of the application's exceptions
 class SimulationError : public std::runtime_error {
 public:
     explicit SimulationError(const QString& message)
@@ -19,6 +20,7 @@ private:
 };
 
 // The chosen entity cannot be the target of the requested action.
+// [CS-212: Inheritance] exception hierarchy; constructors inherited with using
 class InvalidTargetError : public SimulationError {
 public:
     using SimulationError::SimulationError;

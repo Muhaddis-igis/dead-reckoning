@@ -38,6 +38,7 @@ private:
     int m_severity;
     SimTime m_startedAt;
     IncidentStatus m_status = IncidentStatus::Active;
+    // [CS-212: Composition] aggregation by ID: an incident lists its responders, it does not own them
     QStringList m_responders;
     SimTime m_resolvedAt;
 };

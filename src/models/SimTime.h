@@ -21,6 +21,7 @@ public:
     QString toString() const; // "08:15"
     QString toLongString() const; // "Day 1, 08:15"
 
+    // [CS-212: Operator overloading] arithmetic, increment and comparison operators for the clock
     SimTime operator+(int minutes) const { return SimTime(m_minutes + minutes); }
     SimTime& operator+=(int minutes)
     {
@@ -46,6 +47,7 @@ public:
     friend bool operator<=(const SimTime& a, const SimTime& b) { return a.m_minutes <= b.m_minutes; }
 
     // Every new scenario starts at this time (static class member).
+    // [CS-212: const, this and static] static constant member
     static const SimTime ScenarioStart;
 
 private:

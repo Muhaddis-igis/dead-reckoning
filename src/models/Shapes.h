@@ -12,6 +12,7 @@ namespace dr {
 using Polyline = std::vector<Point2D>; // open line: road centre line, vehicle route
 using Ring = std::vector<Point2D>;     // closed polygon outline, first point not repeated
 
+// [CS-212: Procedural programming] free functions on plain data (vectors of points); no object state
 double pathLength(const Polyline& path);
 double distanceToPath(const Point2D& p, const Polyline& path);
 // Nearest point on the path to p.

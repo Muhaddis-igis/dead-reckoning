@@ -11,7 +11,9 @@ namespace dr {
 
 // One row of the history: the immutable event plus the text that described
 // it at the moment it was applied.
+// [CS-212: Flow control and composite data types] struct: a record of an event and its description
 struct LogEntry {
+    // [CS-212: Pointers] shared ownership of an immutable event
     std::shared_ptr<const Event> event;
     QString description;
 };
@@ -33,6 +35,7 @@ public:
     QJsonArray toJson() const;
 
 private:
+    // [CS-212: Templates and container classes] the template instantiated with LogEntry
     OrderedLog<LogEntry> m_entries; // template container instantiated with LogEntry
 };
 

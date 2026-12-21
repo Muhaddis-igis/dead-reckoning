@@ -25,6 +25,7 @@ public:
     explicit RoadNetwork(const City& city);
 
     // Route from `from` to the road point nearest to `to`.
+    // [CS-212: Objects as arguments and return values] objects in (const references), an object out
     Route route(const Point2D& from, const Point2D& to) const;
 
     // Nearest point on any road.

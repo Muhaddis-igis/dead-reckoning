@@ -7,8 +7,10 @@
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
+// [CS-212: Namespaces] nested namespace for QML types
 namespace dr::ui {
 
+// [CS-212: Advanced topics] C++ class registered as a QML type that builds a 3D mesh
 class FootprintGeometry : public QQuick3DGeometry {
     Q_OBJECT
     QML_ELEMENT

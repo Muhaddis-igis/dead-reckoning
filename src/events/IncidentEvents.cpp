@@ -18,6 +18,7 @@ T& requireKind(CityEntity& e, const char* expected)
 }
 } // namespace
 
+// [CS-212: Polymorphism and abstract classes] the fire-specific hook
 void FireEvent::applyEffect(CityEntity& target) const
 {
     requireKind<Building>(target, "building").ignite(severity());

@@ -1,8 +1,8 @@
 @startuml architecture_diagram
 !include style.iuml
-title <color:#E8EDF2><size:18><b>DEAD RECKONING - System Architecture</b></size></color>
+title <color:#E8EDF2><size:18><b>DEAD RECKONING - Three-layer architecture</b></size></color>
 
-package "Presentation layer  (QML · Qt Quick · Qt Quick 3D · Qt Quick Controls)" as P {
+package "1  PRESENTATION LAYER (UI)  ·  QML views: Qt Quick, Qt Quick 3D, Qt Quick Controls" as P {
   component "Main.qml\n(window layout)" as Main
   component "TopBar · IncidentPanel\nEntityPanel · HistoryPanel" as Panels
   component "CityScene.qml\nView3D · OrbitRig · picking" as Scene
@@ -11,7 +11,7 @@ package "Presentation layer  (QML · Qt Quick · Qt Quick 3D · Qt Quick Control
   component "ImportDialog.qml\nlayers · roles · roads · result" as Dialog
 }
 
-package "Bridge layer  (src/controllers, src/rendering: C++ exposed to QML)" as B {
+package "1  PRESENTATION LAYER (UI)  ·  C++ bridge exposed to QML: src/controllers, src/rendering" as B {
   component "SimulationController\nQ_PROPERTY · Q_INVOKABLE · signals" as Ctrl
   component "MapListModel x5\n(QAbstractListModel)" as Models
   component "EntityPresenter\n(domain -> QVariantMap)" as Pres
@@ -20,20 +20,20 @@ package "Bridge layer  (src/controllers, src/rendering: C++ exposed to QML)" as 
   component "FootprintGeometry · RoadGeometry\n(QQuick3DGeometry meshes)" as Geo
 }
 
-package "Simulation core  (C++17, no Qt GUI dependency)" as C {
+package "2  BUSINESS LOGIC LAYER  ·  simulation core: src/simulation, src/investigation" as C {
   component "SimulationEngine\nclock · rules · record()" as Engine
   component "EventLogger\nOrderedLog<LogEntry>" as Log
   component "Investigation\nreplay-based reconstruction" as Inv
 }
 
-package "Domain model  (src/models, src/events)" as D {
+package "2  BUSINESS LOGIC LAYER  ·  domain model: src/models, src/events" as D {
   component "City\nCityEntity hierarchy · Incident" as City
   component "Event hierarchy\n(7 concrete events)" as Events
   component "RoadNetwork\nDijkstra routing" as Net
   component "LocalFrame · Shapes\nlocal metres · polylines · rings" as Frame
 }
 
-package "Data layer  (src/persistence, src/geodata)" as Dl {
+package "3  DATA LAYER  ·  files and database: src/persistence, src/geodata" as Dl {
   component "ScenarioRepository\nQJsonDocument · QtConcurrent" as Repo
   component "MapImporter\nroles · clipping · junctions" as Importer
   component "GeoPackage · WkbReader\nQt SQL (QSQLITE, read-only)" as Gpkg

@@ -85,6 +85,7 @@ Command-line options:
 | `--map <file.gpkg>` | Start on a custom map imported with the suggested layers, fields and roles |
 | `--role field=value=Role` | Extra role for `--map`, repeatable, e.g. `--role "amenity=clinic=Hospital"` |
 | `--capture <folder>` | Run a scripted session and write screenshots and a scenario file to the folder, then exit. With `--map` the session runs on that map, then walks through the import dialog and reloads the saved scenario |
+| `--run <folder> [--seconds N]` | Run the clock live at 1x (one simulated minute per second) for N real seconds, default 180, with a timetable of incidents, dispatches and resolutions. Writes a screenshot every 15 s, `run_log.txt` and `live_scenario.json`, then exits |
 
 Every image in `docs/screenshots` was made with `--capture` from the real application.
 
@@ -191,7 +192,7 @@ src/persistence/     JSON save and load
 src/geodata/         GeoPackage reader, WKB parser, import settings and MapImporter
 src/rendering/       QQuick3DGeometry meshes for footprints and road paths
 src/controllers/     C++ to QML bridge (controller, list model, presenter, scenery)
-src/main.cpp         QML engine start-up, --map and --capture
+src/main.cpp         QML engine start-up, --map, --capture and --run
 qml/                 Main.qml, Theme.qml, panels/, city/ (3D scene), components/
 assets/              generated textures and particle sprites (compiled into the binary)
 tools/               make_textures.py, make_sample_gpkg.py, render_uml.ps1

@@ -36,6 +36,7 @@ struct SpatialRef {
     QString label() const; // e.g. "WGS 84 (EPSG:4326)"
 };
 
+// [CS-212: Flow control and composite data types] struct describing one map layer
 struct LayerInfo {
     QString name;
     QString geometryColumn;
@@ -68,6 +69,7 @@ class GeoPackage {
 public:
     explicit GeoPackage(const QString& path); // throws GeoDataError
     ~GeoPackage();
+    // [CS-212: Constructors and destructors] copying is deleted for a resource owner
     GeoPackage(const GeoPackage&) = delete;
     GeoPackage& operator=(const GeoPackage&) = delete;
 

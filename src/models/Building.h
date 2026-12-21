@@ -8,6 +8,7 @@
 
 namespace dr {
 
+// [CS-212: Inheritance] CityEntity -> Building
 class Building : public CityEntity {
 public:
     Building(QString id, QString name, BuildingType type, const Rect2D& footprint, int floors = 2);
@@ -34,6 +35,7 @@ public:
     int floors() const { return m_floors; }
     int integrity() const { return m_integrity; } // 0..100 %
 
+    // [CS-212: Classes and objects] encapsulation: the object's state changes only through its member functions
     void ignite(int severity);   // Normal/FireDamaged -> OnFire, loses integrity
     void extinguish();           // OnFire -> FireDamaged
     void applyDamage(int percent);
@@ -45,6 +47,7 @@ protected:
     static Ring readOutline(const QJsonObject& o); // empty when the JSON has none
 
 private:
+    // [CS-212: Classes and objects] private data members
     BuildingType m_type;
     Ring m_outline;
     Rect2D m_footprint;

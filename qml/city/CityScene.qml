@@ -202,6 +202,7 @@ Item {
             travel += Math.abs(dx) + Math.abs(dy)
             if (panning) rig.pan(dx, dy); else rig.rotate(dx, dy)
         }
+        // [CS-212: Event-driven programming] QML mouse handler: a click selects the entity under the cursor
         onReleased: (mouse) => {
             if (mouse.button === Qt.LeftButton && travel < 5)
                 root.pickAt(mouse.x, mouse.y)
@@ -220,6 +221,7 @@ Item {
 
     // Keyboard: WASD / arrows pan, Q/E rotate, +/- zoom, Home = overview.
     focus: true
+    // [CS-212: Event-driven programming] keyboard handler
     Keys.onPressed: (event) => {
         switch (event.key) {
         case Qt.Key_W: case Qt.Key_Up: rig.pan(0, 30); break

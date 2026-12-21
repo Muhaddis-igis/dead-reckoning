@@ -38,6 +38,7 @@ QString Building::statusSummary() const
 
 bool Building::contains(const Point2D& p) const
 {
+    // [CS-212: Procedural programming] the object method delegates to a procedural algorithm
     return m_outline.empty() ? m_footprint.contains(p) : pointInPolygon(p, m_outline);
 }
 

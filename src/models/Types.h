@@ -18,6 +18,7 @@ enum class Condition { Normal, OnFire, FireDamaged, Accident, Damaged, Failed };
 enum class VehicleStatus { Available, Responding, AtScene, Returning };
 
 // Types of recorded events. The first three are incidents.
+// [CS-212: Flow control and composite data types] scoped enumeration
 enum class EventType { Fire, Accident, InfrastructureFailure, Dispatch, Arrival, Resolution, Return };
 
 enum class IncidentStatus { Active, Responding, Resolved };
@@ -26,6 +27,7 @@ enum class IncidentStatus { Active, Responding, Resolved };
 enum class ResponseRole { None, Support, Primary };
 
 // Function overloading: one name, resolved by the argument type.
+// [CS-212: Function overloading and overriding] one name, eight overloads chosen by the argument type
 QString toString(EntityKind v);
 QString toString(BuildingType v);
 QString toString(ServiceType v);

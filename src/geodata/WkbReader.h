@@ -25,6 +25,7 @@ public:
     explicit WkbReader(const QByteArray& data, int offset = 0) : m_data(data), m_pos(offset) {}
 
     // Parses one complete GeoPackage geometry blob. Throws GeoDataError.
+    // [CS-212: File handling] binary format: header, byte order, geometry
     static GeometryParts parseGeoPackage(const QByteArray& blob);
 
     // Parses a WKB geometry at the current position and appends its parts.
@@ -33,6 +34,7 @@ public:
     int position() const { return m_pos; }
 
 private:
+    // [CS-212: Templates and container classes] function template reads any numeric type
     // Reads one value of type T in the current byte order (template).
     template <typename T>
     T read()

@@ -16,6 +16,7 @@ namespace dr {
 
 using Route = std::vector<Point2D>;
 
+// [CS-212: Inheritance] CityEntity -> Vehicle
 class Vehicle : public CityEntity {
 public:
     EntityKind kind() const override { return EntityKind::Vehicle; }
@@ -26,6 +27,7 @@ public:
 
     // World units travelled per simulated minute: the type's base speed
     // (virtual, overridden per vehicle type) times the city's travel scale.
+    // [CS-212: Function overloading and overriding] virtual function with a default
     virtual double baseSpeed() const { return 70.0; }
     double speed() const { return baseSpeed() * m_speedFactor; }
     double speedFactor() const { return m_speedFactor; }
@@ -54,6 +56,7 @@ public:
     void finishReturn();                                                     // Returning -> Available
 
 protected:
+    // [CS-212: Inheritance] protected constructor, used only by derived classes
     Vehicle(QString id, QString name, const Point2D& home);
     void readVehicleState(const QJsonObject& o);
 

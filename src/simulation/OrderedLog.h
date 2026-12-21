@@ -9,6 +9,7 @@
 
 namespace dr {
 
+// [CS-212: Templates and container classes] class template: append-only container
 template <typename T>
 class OrderedLog {
 public:
@@ -22,6 +23,7 @@ public:
             throw std::out_of_range("OrderedLog index out of range");
         return m_items[index];
     }
+    // [CS-212: Operator overloading] subscript on the template container
     const T& operator[](std::size_t index) const { return at(index); }
     const T& back() const { return at(m_items.size() - 1); }
 

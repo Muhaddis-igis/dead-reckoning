@@ -11,18 +11,28 @@
 //                       then exit. With --map the script runs on that map,
 //                       then walks through the import dialog and reloads the
 //                       saved scenario and the format-1 demo scenario.
+//   --run <folder> [--seconds N]  run the clock live at 1x for N real
+//                       seconds (default 180) with a timetable of incidents,
+//                       dispatches and resolutions; writes screenshots every
+//                       15 s, run_log.txt and live_scenario.json, then exits.
 // Used for documentation and as a smoke test.
 
 #include "controllers/MapImportController.h"
 #include "controllers/SimulationController.h"
 #include "models/Building.h"
 #include "models/EmergencyVehicle.h"
+#include "models/Exceptions.h"
+#include "models/Incident.h"
 #include "models/Road.h"
 #include "models/UtilityFacility.h"
 #include "persistence/ScenarioRepository.h"
+#include "simulation/EventLogger.h"
 
+#include <algorithm>
+#include <functional>
 #include <QDir>
 #include <QFile>
+#include <QTextStream>
 #include <QUrl>
 #include <QElapsedTimer>
 #include <QGuiApplication>
@@ -267,6 +277,161 @@ int runMapCapture(QQuickWindow* window, dr::ui::SimulationController& c, const Q
         return 7;
     return 0;
 }
+
+// Live run: the clock runs in real time (1x speed, one simulated minute per
+// second) for `seconds`. A timetable raises incidents, dispatches the units
+// the engine proposes and resolves incidents; arrivals and returns happen on
+// their own as the clock ticks. A screenshot and a status line are written
+// every 15 s, then the event log and the scenario are saved.
+int runLive(QQuickWindow* window, dr::ui::SimulationController& c, const QString& folder, int seconds)
+{
+    using namespace dr;
+    QDir().mkpath(folder);
+    QFile logFile(QDir(folder).filePath(QStringLiteral("run_log.txt")));
+    if (!logFile.open(QIODevice::WriteOnly | QIODevice::Text))
+        return 2;
+    QTextStream out(&logFile);
+    SimulationEngine& e = c.engine();
+
+    // Targets: ordinary buildings ranked by closeness to 800 m from the fire
+    // trucks, and the longest roads near the first of them.
+    const City& city = e.currentCity();
+    const auto* firstTruck = city.findAs<EmergencyVehicle>(QStringLiteral("V-F1"));
+    const Point2D trucks = firstTruck ? firstTruck->home() : Point2D(City::WorldWidth / 2, City::WorldHeight / 2);
+    std::vector<std::pair<double, QString>> houses;
+    for (const Building* b : city.all<Building>())
+        if (b->buildingType() != BuildingType::Utility && b->buildingType() != BuildingType::FireStation
+            && b->buildingType() != BuildingType::Hospital && !(b->hasOutline() && area(b->outline()) < 1600.0))
+            houses.emplace_back(std::abs(distance(b->position(), trucks) - 800.0), b->id());
+    std::sort(houses.begin(), houses.end());
+    if (houses.size() < 2)
+        return 8;
+    const QString house1 = houses[0].second;
+    const QString house2 = houses[houses.size() / 3].second; // a different part of the map
+    std::vector<std::pair<double, QString>> roads;
+    for (const Road* r : city.all<Road>())
+        if (distance(r->position(), city[house1].position()) < 900.0)
+            roads.emplace_back(-r->length(), r->id());
+    std::sort(roads.begin(), roads.end());
+    if (roads.size() < 2)
+        return 8;
+    const auto utilities = city.all<UtilityFacility>();
+    const QString utility = utilities.empty() ? QString() : utilities.front()->id();
+
+    auto note = [&](const QString& text) {
+        out << QStringLiteral("[%1] %2\n").arg(e.clock().toString(), text);
+        out.flush();
+    };
+    auto raise = [&](EventType type, const QString& target, int severity, int units) {
+        try {
+            const QString id = e.initiateIncident(type, target, severity);
+            note(QStringLiteral("REQUEST %1 %2 on %3").arg(toString(type), id, target));
+            // Copy the IDs first: each dispatch replaces the city the
+            // candidate pointers refer to.
+            QStringList ids;
+            for (const EmergencyVehicle* v : e.candidatesFor(id))
+                ids << v->id();
+            int sent = 0;
+            for (const QString& vid : ids) {
+                if (sent == units)
+                    break;
+                e.dispatch(vid, id);
+                note(QStringLiteral("REQUEST dispatch %1 -> %2").arg(vid, id));
+                ++sent;
+            }
+            if (sent == 0)
+                note(QStringLiteral("no unit available for %1").arg(id));
+            return id;
+        } catch (const SimulationError& err) {
+            note(QStringLiteral("rejected: %1").arg(QString::fromUtf8(err.what())));
+            return QString();
+        }
+    };
+    auto close = [&](const QString& id) {
+        const Incident* inc = id.isEmpty() ? nullptr : e.currentCity().incident(id);
+        if (!inc || !inc->isOpen())
+            return;
+        try {
+            e.resolve(id);
+            note(QStringLiteral("REQUEST resolve %1").arg(id));
+        } catch (const SimulationError& err) {
+            note(QStringLiteral("rejected: %1").arg(QString::fromUtf8(err.what())));
+        }
+    };
+    auto status = [&]() {
+        const City& now = e.currentCity();
+        QStringList units;
+        for (const EmergencyVehicle* v : now.all<EmergencyVehicle>())
+            units << QStringLiteral("%1 %2").arg(v->id(), toString(v->status()));
+        note(QStringLiteral("STATUS open incidents %1, events %2 | %3")
+                 .arg(now.openIncidentCount())
+                 .arg(e.log().size())
+                 .arg(units.join(QStringLiteral(", "))));
+    };
+
+    QString fire1, acc1, fail1, fire2, acc2;
+    QString focus = house1;
+    struct Step {
+        int at; // real seconds after the start
+        std::function<void()> action;
+    };
+    const std::vector<Step> plan = {
+        {5, [&] { fire1 = raise(EventType::Fire, house1, 3, 2); focus = house1; }},
+        {25, [&] { acc1 = raise(EventType::Accident, roads[0].second, 2, 1); focus = roads[0].second; }},
+        {45, [&] { if (!utility.isEmpty()) { fail1 = raise(EventType::InfrastructureFailure, utility, 2, 1); focus = utility; } }},
+        {60, [&] { fire2 = raise(EventType::Fire, house2, 2, 2); focus = house2; }},
+        {80, [&] { close(acc1); }},
+        {100, [&] { close(fire1); focus = house2; }},
+        {120, [&] { acc2 = raise(EventType::Accident, roads[1].second, 3, 2); focus = roads[1].second; }},
+        {140, [&] { close(fail1); close(fire2); }},
+        {165, [&] { close(acc2); }},
+    };
+
+    note(QStringLiteral("live run on %1 for %2 s at 1x (1 simulated minute per second)")
+             .arg(c.world().value(QStringLiteral("name")).toString())
+             .arg(seconds));
+    QMetaObject::invokeMethod(sceneRig(window), "reset");
+    c.setSpeed(1);
+    c.setRunning(true);
+
+    QElapsedTimer t;
+    t.start();
+    std::size_t next = 0;
+    int nextShot = 0;
+    while (t.elapsed() < qint64(seconds) * 1000) {
+        const int s = int(t.elapsed() / 1000);
+        while (next < plan.size() && plan[next].at <= s)
+            plan[next++].action();
+        if (s >= nextShot) {
+            status();
+            c.select(focus);
+            if (nextShot % 30 == 0)
+                QMetaObject::invokeMethod(sceneRig(window), "reset"); // whole map
+            else
+                lookAt(window, c, focus, -25, -42, 900);
+            wait(700);
+            window->grabWindow().save(
+                QDir(folder).filePath(QStringLiteral("live_%1s.png").arg(nextShot, 3, 10, QLatin1Char('0'))));
+            nextShot += 15;
+        }
+        wait(100);
+    }
+    c.setRunning(false);
+    status();
+    window->grabWindow().save(QDir(folder).filePath(QStringLiteral("live_end.png")));
+
+    out << QStringLiteral("\nEvent log (%1 events)\n").arg(e.log().size());
+    for (std::size_t i = 0; i < e.log().size(); ++i) {
+        const LogEntry& entry = e.log().entry(i);
+        out << QStringLiteral("%1  %2  %3\n")
+                   .arg(int(i + 1), 3)
+                   .arg(entry.event->time().toString(), entry.description);
+    }
+    out.flush();
+    const auto saved = ScenarioRepository::save(QDir(folder).filePath(QStringLiteral("live_scenario.json")),
+                                                ScenarioRepository::toDocument(e));
+    return saved.ok ? 0 : 2;
+}
 } // namespace
 
 int main(int argc, char* argv[])
@@ -299,6 +464,15 @@ int main(int argc, char* argv[])
             qWarning("Map import failed: %s", qPrintable(error));
             emit controller.errorOccurred(error);
         }
+    }
+    const int runAt = int(args.indexOf(QStringLiteral("--run")));
+    if (runAt >= 0 && runAt + 1 < args.size()) {
+        auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        if (!window)
+            return 3;
+        const int secondsAt = int(args.indexOf(QStringLiteral("--seconds")));
+        const int seconds = secondsAt >= 0 && secondsAt + 1 < args.size() ? args.at(secondsAt + 1).toInt() : 180;
+        return runLive(window, controller, args.at(runAt + 1), seconds > 0 ? seconds : 180);
     }
     const int captureAt = int(args.indexOf(QStringLiteral("--capture")));
     if (captureAt >= 0 && captureAt + 1 < args.size()) {

@@ -7,6 +7,7 @@
 
 namespace dr {
 
+// [CS-212: Inheritance] multilevel: CityEntity -> Building -> UtilityFacility
 class UtilityFacility : public Building {
 public:
     UtilityFacility(QString id, QString name, ServiceType service, const Rect2D& footprint,

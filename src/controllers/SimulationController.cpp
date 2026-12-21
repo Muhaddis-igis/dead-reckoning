@@ -59,6 +59,7 @@ SimulationController::SimulationController(QObject* parent)
       m_incidents(kIncidentRoles, QStringLiteral("entityId")),
       m_history(kEventRoles, QStringLiteral("seq"))
 {
+    // [CS-212: Event-driven programming] signal-slot connections
     connect(&m_engine, &SimulationEngine::cityChanged, this, &SimulationController::refreshCity);
     connect(&m_engine, &SimulationEngine::eventRecorded, this, [this] {
         m_dirty = true;
@@ -72,6 +73,7 @@ SimulationController::SimulationController(QObject* parent)
     });
     connect(&m_engine, &SimulationEngine::clockChanged, this, &SimulationController::clockChanged);
 
+    // [CS-212: Event-driven programming] QTimer event advances the simulated clock
     connect(&m_tick, &QTimer::timeout, this, [this] {
         m_sinceTick.restart();
         m_engine.advanceClock(1);
@@ -212,6 +214,7 @@ void SimulationController::select(const QString& id)
 
 // --- actions ---------------------------------------------------------------------
 
+// [CS-212: Exception handling] every user action runs in try/catch; the message goes to the interface
 bool SimulationController::guarded(const std::function<void()>& action)
 {
     try {

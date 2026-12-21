@@ -471,14 +471,20 @@ static void testGeoPackageImport()
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
-    testValueTypes();
-    testCityModel();
-    testIncidentRules();
-    testResponseAndReconstruction();
-    testRoadNetwork();
-    testPersistence();
-    testShapesAndFrames();
-    testGeoPackageImport();
+    // Each group prints its name, then the number of checks it ran.
+    const auto run = [](void (*group)()) {
+        const int checks = g_checks, failures = g_failures;
+        group();
+        std::printf("  %d checks, %d failed\n", g_checks - checks, g_failures - failures);
+    };
+    run(testValueTypes);
+    run(testCityModel);
+    run(testIncidentRules);
+    run(testResponseAndReconstruction);
+    run(testRoadNetwork);
+    run(testPersistence);
+    run(testShapesAndFrames);
+    run(testGeoPackageImport);
     std::printf("\n%d checks, %d failed\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

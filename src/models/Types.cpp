@@ -3,8 +3,11 @@
 
 namespace dr {
 
+// [CS-212: Namespaces] anonymous namespace: the helper is visible in this file only
 namespace {
 // Function template: reverse lookup shared by every enum parser below.
+// [CS-212: Arrays, strings and functions] array passed by reference; its size N is deduced
+// [CS-212: Templates and container classes] function template shared by every enum parser
 template <typename Enum, std::size_t N>
 Enum parseEnum(const QString& text, const Enum (&values)[N], const char* what)
 {
@@ -109,6 +112,7 @@ QString toString(ResponseRole v)
 
 BuildingType buildingTypeFromString(const QString& s)
 {
+    // [CS-212: Arrays, strings and functions] static array of enum values
     static const BuildingType all[] = {BuildingType::Residential, BuildingType::Commercial,
                                        BuildingType::Office,      BuildingType::Hospital,
                                        BuildingType::FireStation, BuildingType::Utility};

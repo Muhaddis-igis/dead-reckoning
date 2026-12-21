@@ -25,6 +25,7 @@ public:
 
     virtual EventType type() const = 0;
     virtual QString targetId() const = 0;              // the affected entity
+    // [CS-212: const, this and static] a const member function: applying an event never changes the event
     virtual void apply(City& city) const = 0;          // throws SimulationError if invalid
     virtual QString describe(const City& city) const = 0;
 
@@ -47,6 +48,7 @@ public:
     const QString& incidentId() const { return m_incidentId; }
     int severity() const { return m_severity; }
 
+    // [CS-212: Polymorphism and abstract classes] template method: fixed algorithm with a virtual hook applyEffect()
     void apply(City& city) const final;
     QString describe(const City& city) const override;
     QJsonObject toJson() const override;

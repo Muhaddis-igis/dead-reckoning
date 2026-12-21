@@ -32,6 +32,7 @@ SaveResult ScenarioRepository::save(const QString& path, const QJsonDocument& do
 {
     SaveResult result;
     result.path = path;
+    // [CS-212: File handling] atomic write: temporary file, then rename
     QSaveFile file(path); // writes to a temp file and renames: no half-written saves
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
         result.error = file.errorString();
@@ -49,11 +50,13 @@ SaveResult ScenarioRepository::save(const QString& path, const QJsonDocument& do
 QFuture<SaveResult> ScenarioRepository::saveAsync(const QString& path, const SimulationEngine& engine)
 {
     const QJsonDocument doc = toDocument(engine); // snapshot taken on the caller's thread
+    // [CS-212: Multithreading] the file is written on a thread-pool thread
     return QtConcurrent::run([path, doc]() { return save(path, doc); });
 }
 
 void ScenarioRepository::load(const QString& path, SimulationEngine& engine)
 {
+    // [CS-212: File handling] read and parse a JSON scenario
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
         throw PersistenceError(QStringLiteral("Cannot open '%1': %2").arg(path, file.errorString()));
@@ -81,6 +84,7 @@ void ScenarioRepository::load(const QString& path, SimulationEngine& engine)
     } catch (const PersistenceError&) {
         throw;
     } catch (const SimulationError& e) {
+        // [CS-212: Exception handling] exception translation: rethrown as PersistenceError
         // An event in the file does not fit the city: the file is inconsistent.
         throw PersistenceError(QStringLiteral("Event history could not be replayed: %1").arg(e.message()));
     }

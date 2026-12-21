@@ -5,6 +5,7 @@
 
 namespace dr {
 
+// [CS-212: Inheritance] Event -> IncidentEvent -> FireEvent
 class FireEvent final : public IncidentEvent {
 public:
     FireEvent(int seq, SimTime t, QString buildingId, QString incidentId, int severity)

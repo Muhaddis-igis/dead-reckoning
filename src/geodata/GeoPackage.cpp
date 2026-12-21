@@ -12,6 +12,7 @@
 namespace dr {
 
 namespace {
+// [CS-212: Multithreading] atomic counter: unique connection names from any thread
 QAtomicInt g_connectionCounter;
 
 QString lastError(const QSqlQuery& q)
@@ -71,6 +72,7 @@ GeoPackage::GeoPackage(const QString& path)
     if (!QSqlDatabase::isDriverAvailable(QStringLiteral("QSQLITE")))
         throw GeoDataError(QStringLiteral("The Qt SQLite driver (qsqlite) is not available"));
     {
+        // [CS-212: Database handling] open the GeoPackage (SQLite) read-only through Qt SQL
         QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connection);
         db.setDatabaseName(path);
         db.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY"));
@@ -90,6 +92,7 @@ GeoPackage::GeoPackage(const QString& path)
     }
 }
 
+// [CS-212: Constructors and destructors] RAII: the destructor closes the database connection
 GeoPackage::~GeoPackage()
 {
     { QSqlDatabase::database(m_connection, false).close(); } // handle released before removal
@@ -108,6 +111,7 @@ void GeoPackage::loadLayers()
     if (!q.exec(QStringLiteral("SELECT name FROM sqlite_master WHERE type='table' AND name='gpkg_contents'")) || !q.next())
         throw GeoDataError(QStringLiteral("%1 is not a GeoPackage (no gpkg_contents table)").arg(QFileInfo(m_path).fileName()));
 
+    // [CS-212: Database handling] join of the GeoPackage metadata tables
     if (!q.exec(QStringLiteral(
             "SELECT c.table_name, g.column_name, g.geometry_type_name, g.srs_id, c.min_x, c.min_y, c.max_x, c.max_y "
             "FROM gpkg_contents c JOIN gpkg_geometry_columns g ON g.table_name = c.table_name "
@@ -131,6 +135,7 @@ void GeoPackage::loadLayers()
 
     for (LayerInfo& info : m_layers) {
         QSqlQuery cols(db);
+        // [CS-212: Database handling] PRAGMA table_info lists the columns
         // PRAGMA cannot take bound parameters; the table name comes from gpkg_contents and is quoted.
         if (!cols.exec(QStringLiteral("PRAGMA table_info(%1)").arg(quoted(info.name))))
             throw GeoDataError(QStringLiteral("Cannot read the fields of %1: %2").arg(info.name, lastError(cols)));
@@ -207,6 +212,7 @@ QList<ValueCount> GeoPackage::distinctValues(const QString& layerName, const QSt
     if (!info.hasField(field))
         throw GeoDataError(QStringLiteral("Layer '%1' has no field '%2'").arg(layerName, field));
     QSqlQuery q(database());
+    // [CS-212: Database handling] prepared statement with GROUP BY and a bound LIMIT
     q.prepare(QStringLiteral("SELECT %1, COUNT(*) AS n FROM %2 WHERE %1 IS NOT NULL AND TRIM(%1) <> '' "
                              "GROUP BY %1 ORDER BY n DESC, %1 LIMIT ?")
                   .arg(quoted(field), quoted(layerName)));

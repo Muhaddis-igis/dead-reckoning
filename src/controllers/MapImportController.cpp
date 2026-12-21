@@ -256,7 +256,9 @@ void MapImportController::start(const QVariantMap& settings)
     emit busyChanged();
 
     // The worker opens its own GeoPackage connection (connections are per thread).
+    // [CS-212: Advanced topics] std::variant: either an error text or a result
     using Outcome = std::variant<QString, std::shared_ptr<ImportResult>>;
+    // [CS-212: Multithreading] QFutureWatcher delivers the result on the GUI thread
     auto* watcher = new QFutureWatcher<Outcome>(this);
     connect(watcher, &QFutureWatcher<Outcome>::finished, this, [this, watcher] {
         Outcome outcome = watcher->result();
@@ -268,6 +270,7 @@ void MapImportController::start(const QVariantMap& settings)
         else
             apply(std::move(*std::get<std::shared_ptr<ImportResult>>(outcome)));
     });
+    // [CS-212: Multithreading] the map import runs on a worker thread
     watcher->setFuture(QtConcurrent::run([s]() -> Outcome {
         try {
             return std::make_shared<ImportResult>(MapImporter::run(s));

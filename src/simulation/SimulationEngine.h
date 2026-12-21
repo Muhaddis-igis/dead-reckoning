@@ -19,6 +19,7 @@ class SimulationEngine : public QObject {
 public:
     explicit SimulationEngine(QObject* parent = nullptr);
 
+    // [CS-212: Objects as arguments and return values] a City object passed by value, then moved in
     void newScenario(City initial); // object passed by value, then moved in
 
     // --- state ------------------------------------------------------------
@@ -32,6 +33,7 @@ public:
     int historicalIndex() const { return m_historicalIndex; }
 
     // --- user actions (throw SimulationError subclasses when invalid) -----
+    // [CS-212: Arrays, strings and functions] default argument and const reference parameter
     QString initiateIncident(EventType type, const QString& targetId, int severity = 2);
     void dispatch(const QString& vehicleId, const QString& incidentId);
     void resolve(const QString& incidentId);
@@ -46,6 +48,7 @@ public:
 
     QJsonObject snapshotJson() const;
 
+// [CS-212: Event-driven programming] signals tell the interface that the model changed
 signals:
     void cityChanged();
     void eventRecorded(int index);
@@ -56,6 +59,7 @@ signals:
 private:
     // ScenarioRepository restores a loaded scenario through restore();
     // the friend declaration keeps restore() out of the public interface.
+    // [CS-212: Friend functions and friend classes] friend class: only the repository may call restore()
     friend class ScenarioRepository;
     void restore(City initial, std::vector<std::unique_ptr<Event>> events, SimTime clock);
 
@@ -63,10 +67,12 @@ private:
     void ensureLive() const;
     void processArrivals();
 
+    // [CS-212: Composition] the engine is composed of two cities, the event log and the clock
     City m_initial;
     City m_current;
     EventLogger m_log;
     SimTime m_clock = SimTime::ScenarioStart;
+    // [CS-212: Advanced topics] std::optional: a historical city exists only while one is shown
     std::optional<City> m_historical;
     int m_historicalIndex = -1;
 };

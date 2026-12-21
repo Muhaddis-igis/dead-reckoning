@@ -15,6 +15,7 @@ public:
     // Overloads: reconstruct after event #index (0-based, inclusive), or
     // after every event that happened at or before simulation time t.
     City reconstructAt(int index) const;
+    // [CS-212: Function overloading and overriding] overloaded on int and SimTime
     City reconstructAt(const SimTime& t) const;
 
     // Index of the last event at or before t, or -1 if none.
@@ -24,6 +25,7 @@ public:
     City replayAll() const { return reconstructAt(int(m_log.size()) - 1); }
 
 private:
+    // [CS-212: Composition] association: refers to the engine's data without owning it
     const City& m_initial;     // association (not owned)
     const EventLogger& m_log;  // association (not owned)
 };

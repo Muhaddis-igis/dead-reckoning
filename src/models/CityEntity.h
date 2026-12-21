@@ -16,8 +16,10 @@ namespace dr {
 
 class CityEntity {
 public:
+    // [CS-212: Constructors and destructors] virtual destructor: deleting through a base pointer destroys the whole object
     virtual ~CityEntity();
 
+    // [CS-212: const, this and static] const member functions return const references
     const QString& id() const { return m_id; }
     const QString& name() const { return m_name; }
     Point2D position() const { return m_position; }
@@ -28,6 +30,7 @@ public:
     void setSourceInfo(QString info) { m_source = std::move(info); }
 
     // --- interface every concrete entity must provide -------------------
+    // [CS-212: Polymorphism and abstract classes] pure virtual functions make CityEntity an abstract class
     virtual EntityKind kind() const = 0;
     virtual QString typeLabel() const = 0;        // e.g. "Hospital", "Fire Truck"
     virtual Condition condition() const = 0;
@@ -45,9 +48,11 @@ public:
     // Factory: rebuilds the correct derived class from JSON (throws PersistenceError).
     static std::unique_ptr<CityEntity> fromJson(const QJsonObject& obj);
 
+    // [CS-212: const, this and static] static member function and static data member
     static int liveCount() { return s_liveCount; }
 
 protected:
+    // [CS-212: Constructors and destructors] protected constructors: only derived classes build a CityEntity
     CityEntity(QString id, QString name, Point2D position);
     CityEntity(const CityEntity& other);
     CityEntity& operator=(const CityEntity& other);

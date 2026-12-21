@@ -7,9 +7,11 @@
 
 namespace dr {
 
+// [CS-212: Inheritance] Vehicle -> EmergencyVehicle
 class EmergencyVehicle : public Vehicle {
 public:
     // Primary responders can resolve an incident; support units only assist.
+    // [CS-212: Polymorphism and abstract classes] each unit type answers differently
     virtual ResponseRole roleFor(EventType incidentType) const = 0;
     virtual QString className() const = 0;  // stable name used in JSON
     virtual QChar markerLetter() const = 0; // single letter drawn on the map
@@ -31,6 +33,7 @@ private:
     QString m_baseId; // building the unit is stationed at
 };
 
+// [CS-212: Inheritance] four levels: CityEntity -> Vehicle -> EmergencyVehicle -> FireTruck (final)
 class FireTruck final : public EmergencyVehicle {
 public:
     FireTruck(QString id, QString name, const Point2D& home, QString baseId);
@@ -38,6 +41,7 @@ public:
     ResponseRole roleFor(EventType t) const override;
     QString className() const override { return QStringLiteral("FireTruck"); }
     QChar markerLetter() const override { return QLatin1Char('F'); }
+    // [CS-212: Function overloading and overriding] FireTruck overrides baseSpeed()
     double baseSpeed() const override { return 60.0; }
     std::unique_ptr<CityEntity> clone() const override;
 };
